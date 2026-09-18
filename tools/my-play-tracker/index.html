@@ -1,0 +1,1328 @@
+---
+layout: default
+title: マイプレー計測 - 自分の全プレーを動画で記録
+description: 動画を見ながら自分のシュート・パス・ドライブ・オフボール・ディフェンスなど全てのプレーをタップで記録し、タッチ単位で分析する個人向けツールです。プレーごとのタグ付けと頭出し再生で、自分のプレー傾向を数値化できます。
+is_tool: true
+tool_name: マイプレー計測
+---
+
+<style>
+    .btn-press:active { transform: scale(0.96); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .custom-checkbox { width: 16px; height: 16px; cursor: pointer; accent-color: #EA580C; }
+
+    /* Toast（コントローラの上に出す） */
+    .mpt-toast {
+        position: fixed; bottom: 300px; left: 50%;
+        transform: translateX(-50%) translateY(20px);
+        background: rgba(0, 0, 0, 0.85); color: #fff;
+        padding: 10px 20px; border-radius: 8px; opacity: 0;
+        transition: all 0.3s; z-index: 1000; font-size: 14px; pointer-events: none;
+    }
+    .mpt-toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+    /* Modal */
+    .mpt-modal-overlay {
+        position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); z-index: 100;
+        display: flex; align-items: center; justify-content: center; padding: 16px;
+        opacity: 0; pointer-events: none; transition: opacity 0.3s ease;
+    }
+    .mpt-modal-overlay.active { opacity: 1; pointer-events: auto; }
+    .mpt-modal-content {
+        background: white; border-radius: 16px; max-width: 520px; width: 100%;
+        max-height: 90vh; overflow: auto; transform: scale(0.9); transition: transform 0.3s ease;
+    }
+    .mpt-modal-overlay.active .mpt-modal-content { transform: scale(1); }
+
+    /* YouTube iframe を親要素いっぱいに */
+    #player { width: 100% !important; height: 100% !important; }
+    #player iframe { width: 100% !important; height: 100% !important; position: absolute; top: 0; left: 0; }
+    #player.hidden, #localPlayer.hidden, #localPlaceholder.hidden { display: none !important; }
+    #localPlaceholder { display: flex; }
+
+    /* 動画ソース切替タブ */
+    .src-tab { color: #94a3b8; border-color: transparent; margin-bottom: -1px; }
+    .src-tab:hover { color: #64748b; }
+    .src-tab.active { color: #EA580C; border-color: #EA580C; }
+
+    /* タイムライン */
+    #timeline { position: relative; height: 44px; background: #f1f5f9; border-radius: 8px; cursor: pointer; overflow: hidden; }
+    #timeline-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #1e293b; left: 0; pointer-events: none; z-index: 3; }
+    .tl-mark {
+        position: absolute; width: 11px; height: 11px; margin-left: -5.5px; margin-top: -5.5px;
+        border-radius: 9999px; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.15);
+        cursor: pointer; transition: transform 0.15s; z-index: 2;
+    }
+    .tl-mark:hover { transform: scale(1.6); z-index: 4; }
+    .tl-mark.dim { opacity: 0.2; }
+    .tl-lane { position: absolute; left: 0; right: 0; height: 1px; background: rgba(0,0,0,0.05); }
+
+    /* クイック結末チップ */
+    .quick-chip {
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 7px 10px; border-radius: 8px; font-size: 12px; font-weight: 700;
+        background: #fff7ed; color: #9a3412; border: 1.5px solid #fdba74; transition: all 0.15s;
+    }
+    .quick-chip:hover { background: #ffedd5; border-color: #EA580C; }
+    .quick-num {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 16px; height: 16px; border-radius: 4px; font-size: 9px; font-family: monospace;
+        background: rgba(0,0,0,0.08); color: #9a3412;
+    }
+    .play-btn { position: relative; }
+    .play-count {
+        position: absolute; top: 3px; right: 4px; font-size: 9px; font-family: monospace;
+        background: rgba(255,255,255,0.28); border-radius: 4px; padding: 0 4px; line-height: 14px;
+    }
+    .play-count:empty { display: none; }
+</style>
+
+<!-- Page Header -->
+<div class="bg-gradient-to-r from-secondary to-secondary-light relative overflow-hidden page-header-pattern">
+    <div class="max-w-6xl mx-auto px-4 py-8 relative">
+        <div class="text-center">
+            <div class="flex items-center justify-center gap-3 mb-2">
+                <span class="text-4xl">🧍</span>
+                <h1 class="font-display text-3xl md:text-4xl tracking-wide text-white">MY PLAY TRACKER</h1>
+                <span class="text-[10px] font-bold text-white bg-primary px-2 py-0.5 rounded-full tracking-wider">β</span>
+            </div>
+            <p class="text-white/70 text-sm">動画を見ながら、自分のシュート・パス・ドライブ・オフボール・ディフェンスを全て記録</p>
+        </div>
+    </div>
+</div>
+
+<div class="max-w-7xl mx-auto px-4 py-4 pb-80">
+
+    <!-- Top Controls -->
+    <div class="flex justify-between items-center mb-4 gap-2 flex-wrap">
+        <div class="text-[11px] text-gray-500 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span><span class="font-bold text-primary">①</span> 再生しながらプレーをタップ（自動で一時停止）</span>
+            <span><span class="font-bold text-primary">②</span> 結末をタップ（自動で再開）</span>
+            <span><span class="font-bold text-primary">③</span> あとで「未タグのみ」で戻って詳細を付ける</span>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+            <button onclick="saveCurrentGame()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-3 py-2 rounded-lg font-medium transition flex items-center gap-1">💾 保存</button>
+            <button onclick="openHistoryModal()" class="text-xs bg-sky-50 hover:bg-sky-100 text-sky-700 px-3 py-2 rounded-lg font-medium transition flex items-center gap-1">📂 履歴</button>
+            <button onclick="exportCSV()" class="text-xs bg-orange-50 hover:bg-orange-100 text-orange-600 px-3 py-2 rounded-lg font-medium transition flex items-center gap-1">📥 CSV</button>
+            <button onclick="resetGame()" class="text-xs bg-red-50 hover:bg-red-100 text-red-600 px-3 py-2 rounded-lg font-medium transition">リセット</button>
+        </div>
+    </div>
+
+    <!-- Game Info -->
+    <section class="bg-white p-3 rounded-xl shadow-md border border-gray-100 mb-4">
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div>
+                <label class="block text-[10px] text-gray-500 font-bold uppercase tracking-wide mb-1">🧍 自分の名前</label>
+                <input type="text" id="my-name" placeholder="例: 自分" oninput="saveState()" class="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition">
+            </div>
+            <div>
+                <label class="block text-[10px] text-gray-500 font-bold uppercase tracking-wide mb-1">🆚 相手</label>
+                <input type="text" id="game-opponent" placeholder="例: 〇〇クラブ" oninput="saveState()" class="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition">
+            </div>
+            <div>
+                <label class="block text-[10px] text-gray-500 font-bold uppercase tracking-wide mb-1">🏟️ 大会・会場</label>
+                <input type="text" id="game-event" placeholder="例: 〇〇体育館" oninput="saveState()" class="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition">
+            </div>
+            <div>
+                <label class="block text-[10px] text-gray-500 font-bold uppercase tracking-wide mb-1">📅 日付</label>
+                <input type="date" id="game-date" onchange="saveState()" class="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition">
+            </div>
+        </div>
+    </section>
+
+    <!-- Main Layout -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+
+        <!-- Left: Video + Timeline + Log -->
+        <div class="lg:col-span-2 space-y-4">
+
+            <!-- Video Source -->
+            <section class="bg-white p-3 rounded-xl shadow-md border border-gray-100">
+                <div class="flex gap-1 mb-2.5 border-b border-gray-200">
+                    <button id="srcTab-youtube" onclick="setVideoSource('youtube')" type="button" class="src-tab text-xs font-bold px-3 py-2 border-b-2 transition">▶️ YouTube</button>
+                    <button id="srcTab-local" onclick="setVideoSource('local')" type="button" class="src-tab text-xs font-bold px-3 py-2 border-b-2 transition">📱 端末内の動画</button>
+                </div>
+                <div id="srcPanel-youtube" class="flex gap-2">
+                    <input type="text" id="youtubeUrl" placeholder="YouTube URLを貼り付け" oninput="saveState()" class="flex-1 text-sm px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition">
+                    <button onclick="loadVideo()" class="btn-press bg-primary hover:bg-primary-dark text-white font-bold px-4 py-2 rounded-lg transition shadow-md text-sm whitespace-nowrap">読み込む</button>
+                </div>
+                <div id="srcPanel-local" class="hidden">
+                    <input type="file" id="localVideoFile" accept="video/*" class="hidden" onchange="onLocalFileSelected(this)">
+                    <div class="flex gap-2 items-center">
+                        <button onclick="document.getElementById('localVideoFile').click()" type="button" class="btn-press bg-primary hover:bg-primary-dark text-white font-bold px-4 py-2 rounded-lg transition shadow-md text-sm whitespace-nowrap">動画を選ぶ</button>
+                        <div id="localVideoName" class="flex-1 text-xs text-gray-500 truncate">カメラロール／端末内の動画ファイルを選択してください</div>
+                    </div>
+                    <p class="text-[10px] text-gray-400 mt-2 leading-relaxed">動画はアップロードされず、端末内でそのまま再生されます。<br>ページを再読み込みすると記録は残りますが、動画は選び直しが必要です。</p>
+                </div>
+            </section>
+
+            <!-- Video Player -->
+            <section class="bg-white p-3 rounded-xl shadow-md border border-gray-100">
+                <div class="relative w-full" style="padding-top: 56.25%;">
+                    <div id="player" class="absolute inset-0 bg-gray-900 rounded-lg overflow-hidden flex items-center justify-center">
+                        <div class="text-center text-gray-400">
+                            <div class="text-4xl mb-2">🎬</div>
+                            <p class="text-xs">YouTube URLを入力して動画を読み込んでください</p>
+                        </div>
+                    </div>
+                    <video id="localPlayer" class="absolute inset-0 w-full h-full bg-gray-900 rounded-lg hidden" playsinline webkit-playsinline controls preload="metadata"></video>
+                    <div id="localPlaceholder" class="absolute inset-0 bg-gray-900 rounded-lg items-center justify-center hidden">
+                        <div class="text-center text-gray-400">
+                            <div class="text-4xl mb-2">📱</div>
+                            <p class="text-xs">「動画を選ぶ」から端末内の動画を選択してください</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Video Controls -->
+                <div class="flex items-center justify-center gap-2 mt-3 flex-wrap">
+                    <button onclick="seekBackward()" class="btn-press bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-lg text-xs font-medium transition">⏪ 5秒</button>
+                    <button id="playPauseBtn" onclick="togglePlayPause()" class="btn-press bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-lg text-xs font-bold transition shadow-md">▶️ 再生</button>
+                    <button onclick="seekForward()" class="btn-press bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-lg text-xs font-medium transition">5秒 ⏩</button>
+                    <select id="speedSelect" onchange="changeSpeed()" class="text-xs px-2 py-1.5 border border-gray-200 rounded-lg focus:outline-none">
+                        <option value="0.5">0.5x</option>
+                        <option value="0.75">0.75x</option>
+                        <option value="1" selected>1x</option>
+                        <option value="1.25">1.25x</option>
+                        <option value="1.5">1.5x</option>
+                        <option value="2">2x</option>
+                    </select>
+                    <div id="currentTime" class="bg-secondary text-white px-3 py-1.5 rounded-lg font-mono text-sm font-bold">0:00</div>
+                </div>
+
+                <!-- Timeline -->
+                <div class="mt-3">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-[10px] text-gray-500 font-bold">🕒 タイムライン <span class="font-normal text-gray-400">（点をタップで頭出し）</span></span>
+                        <span id="timeline-hint" class="text-[10px] text-gray-400"></span>
+                    </div>
+                    <div id="timeline" onclick="onTimelineClick(event)">
+                        <div class="tl-lane" style="top: 28%"></div>
+                        <div class="tl-lane" style="top: 50%"></div>
+                        <div class="tl-lane" style="top: 72%"></div>
+                        <div id="timeline-playhead"></div>
+                        <div id="timeline-marks"></div>
+                    </div>
+                    <div id="timeline-legend" class="flex flex-wrap gap-1.5 mt-2"></div>
+                </div>
+            </section>
+
+            <!-- Play Log -->
+            <section class="bg-white p-3 rounded-xl shadow-md border border-gray-100">
+                <div class="flex justify-between items-center mb-2">
+                    <h2 class="font-bold text-sm text-secondary flex items-center gap-2">
+                        <span>📝</span> プレーログ <span id="logCount" class="text-[10px] text-gray-400 font-normal"></span>
+                    </h2>
+                    <div class="flex gap-1.5">
+                        <button onclick="copyLinks()" class="text-xs text-sky-700 hover:text-sky-900 px-2 py-1 border border-sky-200 rounded bg-sky-50 hover:bg-sky-100 transition font-medium" title="表示中のプレーの頭出しリンクをコピー（YouTubeのみ）">🔗 リンク</button>
+                        <button id="undoBtn" onclick="undoLast()" disabled class="text-xs text-primary hover:text-primary-dark px-2 py-1 border border-primary/30 rounded bg-primary/5 hover:bg-primary/10 transition disabled:opacity-40 disabled:cursor-not-allowed font-medium">↩ 元に戻す</button>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 mb-2 text-[10px]">
+                    <select id="filter-type" onchange="setLogFilter('type', this.value)" class="px-1.5 py-1 border border-gray-200 rounded bg-white focus:outline-none focus:ring-1 focus:ring-primary/30"></select>
+                    <label class="flex items-center gap-1 px-1.5 py-1 border border-gray-200 rounded bg-white cursor-pointer">
+                        <input type="checkbox" id="filter-untagged" class="custom-checkbox !w-3.5 !h-3.5" onchange="setLogFilter('untagged', this.checked)"> 未タグのみ
+                    </label>
+                    <select onchange="setLogFilter('order', this.value)" class="px-1.5 py-1 border border-gray-200 rounded bg-white focus:outline-none focus:ring-1 focus:ring-primary/30">
+                        <option value="desc">新しい順</option>
+                        <option value="asc">古い順</option>
+                    </select>
+                    <label class="flex items-center gap-1 px-1.5 py-1 border border-gray-200 rounded bg-white" title="頭出しボタンを、記録した時刻より何秒手前にジャンプさせるか">
+                        ⏪ 頭出し −<input id="seek-offset" type="number" min="0" max="30" value="3" onchange="setSeekOffset(this.value)" class="w-9 text-center border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-primary/30">秒
+                    </label>
+                </div>
+                <div id="playLog" class="max-h-64 overflow-y-auto no-scrollbar bg-gray-50 rounded-lg p-2">
+                    <p class="text-center text-gray-400 text-xs py-3">まだ記録がありません</p>
+                </div>
+            </section>
+        </div>
+
+        <!-- Right: Summary -->
+        <div class="space-y-4">
+
+            <section class="bg-white p-3 rounded-xl shadow-md border border-gray-100">
+                <h2 class="font-bold text-sm text-secondary flex items-center gap-2 mb-2">
+                    <span>📊</span> <span class="font-display text-base tracking-wide">MY SUMMARY</span>
+                </h2>
+                <div id="summaryTiles" class="grid grid-cols-2 gap-2"></div>
+            </section>
+
+            <section class="bg-white p-3 rounded-xl shadow-md border border-gray-100">
+                <div class="flex items-center justify-between mb-1">
+                    <h2 class="font-bold text-sm text-secondary flex items-center gap-2"><span>🤲</span> タッチの終わり方</h2>
+                    <label class="flex items-center gap-1 text-[10px] text-gray-500" title="ボール保持プレー同士がこの秒数以内に連続していれば同じタッチとみなす（パス・シュート・TOでタッチは必ず終了）">
+                        間隔 <input id="touch-gap" type="number" min="1" max="30" value="8" onchange="setTouchGap(this.value)" class="w-9 text-center border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-primary/30">秒
+                    </label>
+                </div>
+                <p class="text-[10px] text-gray-400 mb-2">ボールを持ってから手放すまでを1タッチとして自動でまとめます。</p>
+                <div id="touchBreakdown"></div>
+            </section>
+
+            <div class="bg-gray-50 rounded-lg p-2 text-[10px] text-gray-500">
+                <p class="font-bold mb-1">⌨️ ショートカット</p>
+                <div class="grid grid-cols-2 gap-1 mb-1.5">
+                    <span><kbd class="bg-gray-200 px-1 rounded">Space</kbd> 再生/停止</span>
+                    <span><kbd class="bg-gray-200 px-1 rounded">←→</kbd> 5秒移動</span>
+                    <span><kbd class="bg-gray-200 px-1 rounded">Ctrl+Z</kbd> 元に戻す</span>
+                    <span><kbd class="bg-gray-200 px-1 rounded">Esc</kbd> 結末入力を閉じる</span>
+                </div>
+                <p class="font-bold mb-1 mt-1.5 border-t border-gray-200 pt-1.5">プレー記録</p>
+                <div id="hotkeyHelp" class="grid grid-cols-2 gap-1"></div>
+                <p class="mt-1.5 border-t border-gray-200 pt-1.5">結末入力中: <kbd class="bg-gray-200 px-1 rounded">1</kbd>〜<kbd class="bg-gray-200 px-1 rounded">9</kbd> 選択 / <kbd class="bg-gray-200 px-1 rounded">Enter</kbd> スキップ</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Cross Tab -->
+    <section class="bg-white p-4 rounded-xl shadow-md border border-gray-100 mt-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <h2 class="font-bold text-sm text-secondary flex items-center gap-2">
+                <span class="text-lg">🔍</span>
+                <span class="font-display text-lg tracking-wide">軸別集計</span>
+            </h2>
+            <div class="flex items-center gap-1.5 text-xs">
+                <select id="cross-type" onchange="setCrossType(this.value)" class="px-2 py-1 border border-gray-200 rounded bg-white focus:outline-none focus:ring-1 focus:ring-primary/30"></select>
+                <span class="text-[10px] text-gray-400 font-bold">×</span>
+                <select id="cross-axis" onchange="setCrossAxis(this.value)" class="px-2 py-1 border border-gray-200 rounded bg-white focus:outline-none focus:ring-1 focus:ring-primary/30"></select>
+            </div>
+        </div>
+        <p class="text-[10px] text-gray-400 mb-3">プレー種別と軸を選ぶと、その軸ごとの回数と「良い結末」の割合が出ます（例: ドライブ × 方向 → 右と左どちらが成功しやすいか）。</p>
+        <div id="crossTab"></div>
+    </section>
+
+    <!-- Trend -->
+    <section class="bg-white p-4 rounded-xl shadow-md border border-gray-100 mt-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <h2 class="font-bold text-sm text-secondary flex items-center gap-2">
+                <span class="text-lg">📈</span>
+                <span class="font-display text-lg tracking-wide">試合ごとの推移</span>
+            </h2>
+        </div>
+        <p class="text-[10px] text-gray-400 mb-3">「💾 保存」した試合を並べます。同じ試合を保存し直すと上書きされます。</p>
+        <div id="trendTable"></div>
+    </section>
+</div>
+
+<!-- Controller Panel -->
+<div id="controller" class="fixed bottom-0 left-0 right-0 bg-white shadow-2xl border-t-[3px] border-primary z-40">
+    <div class="max-w-4xl mx-auto px-3 py-2">
+        <div class="flex justify-between items-center mb-2 pb-1.5 border-b border-gray-100">
+            <div class="flex items-center gap-2">
+                <span class="text-[10px] font-bold text-gray-500">再生位置</span>
+                <span id="controllerTime" class="text-sm font-bold text-primary bg-primary/10 px-2 py-0.5 rounded font-mono">0:00</span>
+                <span id="controllerCount" class="text-[10px] text-gray-400"></span>
+            </div>
+            <div class="flex items-center gap-2">
+                <label class="flex items-center gap-1 text-[10px] text-gray-500 cursor-pointer" title="プレーを記録した瞬間に動画を止め、結末を入れたら再開する">
+                    <input type="checkbox" id="auto-pause" class="custom-checkbox !w-3.5 !h-3.5" checked onchange="setAutoPause(this.checked)"> 記録時に自動停止
+                </label>
+                <button id="controller-undo-btn" onclick="undoLast()" disabled class="text-[10px] text-primary hover:text-primary-dark px-2 py-1 border border-primary/30 rounded bg-primary/5 hover:bg-primary/10 transition disabled:opacity-40 disabled:cursor-not-allowed font-medium">↩ 元に戻す</button>
+            </div>
+        </div>
+
+        <div id="quick-strip" class="hidden mb-2 bg-orange-50/60 border border-orange-200 rounded-lg p-2"></div>
+
+        <div id="play-buttons" class="grid grid-cols-4 gap-2"></div>
+    </div>
+</div>
+
+<!-- Editor Modal -->
+<div id="editor-modal" class="mpt-modal-overlay">
+    <div class="mpt-modal-content p-4">
+        <div class="flex justify-between items-center mb-3">
+            <h3 class="font-bold text-base text-secondary flex items-center gap-2"><span>🏷️</span> プレーの詳細</h3>
+            <button onclick="closeEditor()" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
+        </div>
+        <div class="flex items-center gap-2 mb-3 pb-2 border-b border-gray-100">
+            <select id="editor-type" onchange="changeEditorType(this.value)" class="text-sm font-bold px-2 py-1.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30"></select>
+            <span id="editor-time" class="font-mono text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded">--:--</span>
+            <button onclick="setEditorTimeToCurrent()" class="text-[10px] text-gray-500 hover:text-primary border border-gray-200 rounded px-2 py-1" title="この記録の時刻を、いまの再生位置に変更する">⏱ 再生位置に合わせる</button>
+        </div>
+        <p class="text-[10px] text-gray-400 mb-2">各軸ごとに1つ選択（もう一度押すと解除）。「＋選択肢を追加」で自分の語彙を増やせます。</p>
+        <div id="editor-axes" class="mb-3"></div>
+        <label class="block text-[10px] text-gray-500 font-bold uppercase tracking-wide mb-1">メモ（自由記入）</label>
+        <textarea id="editor-memo" rows="2" placeholder="例: ヘルプが来たのでキックアウト、判断が遅かった など" class="w-full text-sm px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition resize-none mb-4"></textarea>
+        <div class="flex gap-2">
+            <button onclick="deleteEntryFromEditor()" class="bg-red-50 hover:bg-red-100 text-red-600 font-bold py-2.5 px-3 rounded-xl transition text-sm">削除</button>
+            <button onclick="closeEditor()" class="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-xl transition text-sm">キャンセル</button>
+            <button onclick="saveEditor(false)" class="flex-1 bg-primary hover:bg-primary-dark text-white font-bold py-2.5 rounded-xl transition shadow-md text-sm">保存</button>
+        </div>
+        <button onclick="saveEditor(true)" class="w-full mt-2 bg-secondary hover:bg-secondary-light text-white font-bold py-2.5 rounded-xl transition text-sm">保存して次の未タグへ ▶</button>
+    </div>
+</div>
+
+<!-- History Modal -->
+<div id="history-modal" class="mpt-modal-overlay">
+    <div class="mpt-modal-content p-4">
+        <div class="flex justify-between items-center mb-3">
+            <h3 class="font-bold text-base text-secondary flex items-center gap-2"><span>📂</span> 保存した試合</h3>
+            <button onclick="closeHistoryModal()" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
+        </div>
+        <p class="text-[10px] text-gray-400 mb-3">「復元」で読み込み直せます（端末内動画は選び直しが必要）。</p>
+        <div id="history-list" class="space-y-1.5 max-h-[60vh] overflow-y-auto no-scrollbar mb-3"></div>
+        <button onclick="closeHistoryModal()" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-xl transition">閉じる</button>
+    </div>
+</div>
+
+<div class="mpt-toast" id="mpt-toast"></div>
+
+<script>
+// =============================
+// 🔊 効果音
+// =============================
+class SoundManager {
+    constructor() { this.audioContext = null; this.initialized = false; }
+    init() {
+        if (this.initialized) return;
+        try { this.audioContext = new (window.AudioContext || window.webkitAudioContext)(); this.initialized = true; } catch (e) { console.warn('Web Audio API not supported:', e); }
+    }
+    tone(freq, gain, dur) {
+        if (!this.audioContext) return;
+        const ctx = this.audioContext, o = ctx.createOscillator(), g = ctx.createGain();
+        o.connect(g); g.connect(ctx.destination); o.type = 'sine'; o.frequency.setValueAtTime(freq, ctx.currentTime);
+        g.gain.setValueAtTime(gain, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + dur);
+        o.start(ctx.currentTime); o.stop(ctx.currentTime + dur);
+    }
+    playClickSound() { this.tone(800, 0.1, 0.1); }
+    playSuccessSound() { this.tone(880, 0.3, 0.15); }
+    playMissSound() { this.tone(330, 0.2, 0.1); }
+    playNeutralSound() { this.tone(523, 0.25, 0.1); }
+}
+const soundManager = new SoundManager();
+
+// =============================
+// 🏷️ プレー定義
+// ここを編集すれば、ボタン・結末チップ・詳細タグ・集計がすべて追従する。
+//   group : 'on' = ボール保持（タッチとして数える）/ 'off' = オフボール / 'def' = ディフェンス / 'other'
+//   quick : 記録直後にコントローラで聞く軸（順番に聞く）
+//   good  : 「良い結末」とみなす outcome の値（集計の成功率に使う）
+//   axes  : 詳細モーダルで付けられる軸。missOnly はシュートミス時のみ表示
+// =============================
+const PLAY_TYPES = [
+    {
+        key: 'shot', label: 'シュート', emoji: '🏀', group: 'on', hotkey: 'KeyS', color: '#3b82f6',
+        btn: 'bg-blue-500 hover:bg-blue-600 text-white', chip: 'bg-blue-100 text-blue-700',
+        quick: ['outcome'], good: ['2P成功', '3P成功', 'FT成功'], goodLabel: '成功率',
+        axes: [
+            { key: 'outcome', label: '結果', options: ['2P成功', '2Pミス', '3P成功', '3Pミス', 'FT成功', 'FTミス'] },
+            { key: 'play', label: '打ち方', options: ['キャッチ&シュート', 'プルアップ', 'ステップバック', 'ドライブ', 'カットイン', 'ポストアップ', 'フローター', 'レイアップ'] },
+            { key: 'origin', label: 'きっかけ', options: ['セットから', 'キックアウト', 'ピック&ロール', 'ハンドオフ', 'オフスクリーン', '速攻', 'アイソ', 'オフェンスリバウンド'] },
+            { key: 'zone', label: 'ゾーン', options: ['左コーナー', '左ウィング', 'トップ', '右ウィング', '右コーナー', 'ミドル', 'ペイント'] },
+            { key: 'contest', label: 'DFの寄り', options: ['ノーマーク', '軽い', 'タイト', 'ブロックされた'] },
+            { key: 'miss', label: '外れ方', options: ['ショート', 'オーバー', '左', '右'], missOnly: true }
+        ]
+    },
+    {
+        key: 'pass', label: 'パス', emoji: '🎯', group: 'on', hotkey: 'KeyP', color: '#22c55e',
+        btn: 'bg-green-500 hover:bg-green-600 text-white', chip: 'bg-green-100 text-green-700',
+        quick: ['outcome'], good: ['アシスト', 'ホッケーアシスト'], goodLabel: 'アシスト率',
+        axes: [
+            { key: 'outcome', label: '結末', options: ['アシスト', 'ホッケーアシスト', 'つないだ', '味方がミス', 'TO'] },
+            { key: 'kind', label: '種類', options: ['キックアウト', 'ポケット', 'ロブ', 'スキップ', 'エントリー', 'アウトレット', 'ハンドオフ', '速攻リード', 'エクストラ'] },
+            { key: 'situation', label: '状況', options: ['ノープレッシャー', 'プレッシャー下', 'ドライブ中', 'ジャンプパス'] },
+            { key: 'hand', label: '手', options: ['右', '左', '両手'] }
+        ]
+    },
+    {
+        key: 'drive', label: 'ドライブ', emoji: '🚀', group: 'on', hotkey: 'KeyD', color: '#EA580C',
+        btn: 'bg-primary hover:bg-primary-dark text-white', chip: 'bg-orange-100 text-orange-700',
+        quick: ['outcome'], good: ['フィニッシュ', 'キックアウト', 'ファウルもらい'], goodLabel: '成功率',
+        axes: [
+            { key: 'outcome', label: '結末', options: ['フィニッシュ', 'キックアウト', 'ファウルもらい', 'ドリブルアウト', 'TO'] },
+            { key: 'dir', label: '方向', options: ['右', '左'] },
+            { key: 'from', label: '開始位置', options: ['トップ', '左ウィング', '右ウィング', '左コーナー', '右コーナー', 'ポスト', 'ハーフライン'] },
+            { key: 'trigger', label: 'きっかけ', options: ['クローズアウト', 'ピック&ロール', 'アイソ', 'トランジション', 'ハンドオフ', 'ミスマッチ'] },
+            { key: 'move', label: '技', options: ['ストレート', 'クロスオーバー', 'ヘジテーション', 'スピン', 'ユーロステップ', 'インアウト', 'ビハインド'] },
+            { key: 'help', label: 'ヘルプ', options: ['来た', '来なかった'] }
+        ]
+    },
+    {
+        key: 'handle', label: 'キープ/P&R', emoji: '🌀', group: 'on', hotkey: 'KeyK', color: '#8b5cf6',
+        btn: 'bg-violet-500 hover:bg-violet-600 text-white', chip: 'bg-violet-100 text-violet-700',
+        quick: ['kind'],
+        axes: [
+            { key: 'kind', label: '種類', options: ['P&Rハンドラー', 'ポストアップ', 'アイソ(1on1)', 'ボール運び', 'ドリブル待ち', 'インバウンド'] },
+            { key: 'pressure', label: 'プレッシャー', options: ['強い', '普通', 'なし'] },
+            { key: 'outcome', label: 'その後', options: ['シュートへ', 'パスへ', 'ドライブへ', 'リセット', 'TO'] }
+        ]
+    },
+    {
+        key: 'to', label: 'TO', emoji: '❌', group: 'on', hotkey: 'KeyT', color: '#ef4444',
+        btn: 'bg-red-500 hover:bg-red-600 text-white', chip: 'bg-red-100 text-red-700',
+        quick: ['kind'],
+        hint: 'パス・ドライブ中のTOはそれぞれの「結末」で記録。ここはそれ以外（トラベリング等）用',
+        axes: [
+            { key: 'kind', label: '種類', options: ['トラベリング', 'キャッチミス', 'ドリブルミス', 'パスミス', 'オフェンスファウル', 'バイオレーション', 'アウトオブバウンズ'] },
+            { key: 'cause', label: '原因', options: ['プレッシャー', '判断ミス', '連携ミス', '技術ミス', '不注意'] }
+        ]
+    },
+    {
+        key: 'reb', label: 'リバウンド', emoji: '🙌', group: 'other', hotkey: 'KeyR', color: '#f59e0b',
+        btn: 'bg-amber-500 hover:bg-amber-600 text-white', chip: 'bg-amber-100 text-amber-700',
+        quick: ['kind'],
+        axes: [
+            { key: 'kind', label: '種類', options: ['オフェンス', 'ディフェンス'] },
+            { key: 'how', label: '取り方', options: ['ボックスアウト後', '飛び込み', 'こぼれ球', 'チップ', 'ロングリバウンド'] }
+        ]
+    },
+    {
+        key: 'offball', label: 'オフボール', emoji: '🏃', group: 'off', hotkey: 'KeyO', color: '#14b8a6',
+        btn: 'bg-teal-500 hover:bg-teal-600 text-white', chip: 'bg-teal-100 text-teal-700',
+        quick: ['kind', 'outcome'], good: ['味方フリーに', 'パスもらえた', '得点につながった', 'リバウンド獲得', 'ファウルもらい'], goodLabel: '効果あり率',
+        axes: [
+            { key: 'kind', label: '種類', options: ['オンボールスクリーン', 'オフボールスクリーン', 'カット', 'リロケート', 'スクリーン使用', 'OFリバウンド飛び込み', 'ボックスアウト(OF)'] },
+            { key: 'outcome', label: '結果', options: ['味方フリーに', 'パスもらえた', '得点につながった', 'リバウンド獲得', 'ファウルもらい', '効果なし', 'イリーガルスクリーン'] },
+            { key: 'zone', label: 'エリア', options: ['トップ', 'ウィング', 'コーナー', 'エルボー', 'ペイント'] }
+        ]
+    },
+    {
+        key: 'def', label: 'ディフェンス', emoji: '🛡️', group: 'def', hotkey: 'KeyX', color: '#334155',
+        btn: 'bg-slate-700 hover:bg-slate-800 text-white', chip: 'bg-slate-200 text-slate-700',
+        quick: ['kind', 'outcome'], good: ['止めた', 'ミスさせた', 'ボール獲得', 'TOさせた'], goodLabel: '成功率',
+        axes: [
+            { key: 'kind', label: '種類', options: ['コンテスト', 'ディフレクション', 'スティール', 'ブロック', 'ボックスアウト', 'ヘルプ', 'クローズアウト', 'オンボールバンプ', 'ルーズボール', 'チャージ', 'スイッチ'] },
+            { key: 'outcome', label: '結果', options: ['止めた', 'ミスさせた', 'ボール獲得', 'TOさせた', '決められた', '抜かれた', 'ファウルした', '影響なし'] },
+            { key: 'situation', label: '状況', options: ['マッチアップ', 'ヘルプ', 'トランジション', 'スイッチ後', 'P&R'] },
+            { key: 'zone', label: 'エリア', options: ['バックコート', '3Pライン外', '3Pライン内', 'ペイント'] }
+        ]
+    }
+];
+const TYPE_MAP = Object.fromEntries(PLAY_TYPES.map(t => [t.key, t]));
+const ON_BALL = new Set(PLAY_TYPES.filter(t => t.group === 'on').map(t => t.key));
+const TOUCH_END = new Set(['shot', 'pass', 'to']);           // これらのプレーでタッチは必ず終わる
+const GROUP_LANE = { on: 28, off: 50, other: 50, def: 72 };  // タイムラインの段（%）
+
+function typeDef(k) { return TYPE_MAP[k]; }
+function axisDefOf(typeKey, axisKey) { return typeDef(typeKey).axes.find(a => a.key === axisKey); }
+function axisApplies(axis, e) { if (axis.missOnly) return /ミス/.test((e.tags && e.tags.outcome) || ''); return true; }
+function emptyTagsFor(typeKey) { const o = {}; typeDef(typeKey).axes.forEach(a => { o[a.key] = null; }); return o; }
+function axisOptions(typeKey, axisKey) {
+    const base = axisDefOf(typeKey, axisKey).options;
+    const extra = customOptions[`${typeKey}.${axisKey}`] || [];
+    return [...base, ...extra.filter(x => !base.includes(x))];
+}
+function ensureEntry(e) {
+    if (!typeDef(e.type)) e.type = 'handle';
+    e.tags = Object.assign(emptyTagsFor(e.type), e.tags || {});
+    if (typeof e.memo !== 'string') e.memo = '';
+    return e;
+}
+function outcomeOf(e) { return (e.tags && e.tags.outcome) || null; }
+function isGood(e) { const t = typeDef(e.type); const o = outcomeOf(e); return !!(t.good && o && t.good.includes(o)); }
+function isTO(e) { return e.type === 'to' || outcomeOf(e) === 'TO'; }
+function isUntagged(e) { return Object.values(e.tags || {}).every(v => !v); }
+function keyLabel(code) { return (code || '').replace(/^Key|^Digit/, ''); }
+function escapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function pct(n, d) { return d > 0 ? Math.round(n / d * 100) + '%' : '-'; }
+function today() { return new Date().toISOString().slice(0, 10); }
+
+// =============================
+// 🗂️ 状態
+// =============================
+const STORAGE_KEY = 'statstoo_mpt_v1';
+const HISTORY_KEY = 'statstoo_mpt_history';
+const CUSTOM_KEY = 'statstoo_mpt_custom';
+const state = { log: [], counter: 0, gameId: null };
+const settings = { autoPause: true, seekOffset: 3, touchGap: 8 };
+let customOptions = {};
+let pending = null;                                   // { id, step, resume } 記録直後の結末入力
+const logFilter = { type: 'all', untagged: false, order: 'desc' };
+let crossType = 'drive', crossAxis = 'dir';
+let editingId = null, editingTags = {}, editingType = null;
+
+let player = null, isPlayerReady = false, timeUpdateInterval = null, currentVideoId = null, pendingResumeUrl = null;
+let videoSource = 'youtube', localObjectUrl = null, localVideoName = '', localReady = false;
+
+function saveCustom() { try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(customOptions)); } catch (e) { /* ignore */ } }
+function loadCustom() { try { const raw = localStorage.getItem(CUSTOM_KEY); customOptions = raw ? JSON.parse(raw) : {}; } catch (e) { customOptions = {}; } }
+
+function readGameInfo() {
+    return {
+        myName: document.getElementById('my-name').value.trim(),
+        opponent: document.getElementById('game-opponent').value.trim(),
+        event: document.getElementById('game-event').value.trim(),
+        date: document.getElementById('game-date').value
+    };
+}
+function writeGameInfo(gi) {
+    document.getElementById('my-name').value = (gi && gi.myName) || '';
+    document.getElementById('game-opponent').value = (gi && gi.opponent) || '';
+    document.getElementById('game-event').value = (gi && gi.event) || '';
+    document.getElementById('game-date').value = (gi && gi.date) || '';
+}
+
+function saveState() {
+    try {
+        const data = {
+            log: state.log, counter: state.counter, gameId: state.gameId, settings, currentVideoId, videoSource, localVideoName,
+            youtubeUrl: document.getElementById('youtubeUrl').value, gameInfo: readGameInfo()
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch (e) { /* ストレージ無効時は無視 */ }
+}
+function loadState() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return false;
+        const d = JSON.parse(raw);
+        if (Array.isArray(d.log)) state.log = d.log.map(ensureEntry);
+        if (typeof d.counter === 'number') state.counter = d.counter;
+        state.gameId = d.gameId || null;
+        if (d.settings) Object.assign(settings, d.settings);
+        if (d.currentVideoId) currentVideoId = d.currentVideoId;
+        document.getElementById('youtubeUrl').value = d.youtubeUrl || '';
+        writeGameInfo(d.gameInfo || {});
+        if (!document.getElementById('game-date').value) document.getElementById('game-date').value = today();
+        pendingResumeUrl = (d.youtubeUrl && d.youtubeUrl.trim()) ? d.youtubeUrl : null;
+        if (d.videoSource === 'local') videoSource = 'local';
+        localVideoName = d.localVideoName || '';
+        return true;
+    } catch (e) { return false; }
+}
+function applySettingsToUI() {
+    document.getElementById('auto-pause').checked = !!settings.autoPause;
+    document.getElementById('seek-offset').value = settings.seekOffset;
+    document.getElementById('touch-gap').value = settings.touchGap;
+}
+function setAutoPause(v) { settings.autoPause = !!v; saveState(); }
+function setSeekOffset(v) { settings.seekOffset = Math.min(30, Math.max(0, parseInt(v, 10) || 0)); render(); }
+function setTouchGap(v) { settings.touchGap = Math.min(30, Math.max(1, parseInt(v, 10) || 8)); render(); }
+function adjTime(t) { return t == null ? null : Math.max(0, t - settings.seekOffset); }
+
+// =============================
+// 🎬 動画ソース（YouTube / 端末内ファイル）
+// =============================
+const videoCtl = {
+    ready() { return videoSource === 'local' ? localReady : !!(player && isPlayerReady); },
+    getTime() {
+        if (videoSource === 'local') return localVideoEl().currentTime || 0;
+        return (player && typeof player.getCurrentTime === 'function') ? player.getCurrentTime() : 0;
+    },
+    duration() {
+        if (videoSource === 'local') return localVideoEl().duration || 0;
+        return (player && typeof player.getDuration === 'function') ? (player.getDuration() || 0) : 0;
+    },
+    seek(t) { const v = Math.max(0, t); videoSource === 'local' ? (localVideoEl().currentTime = v) : player.seekTo(v, true); },
+    play() { if (videoSource !== 'local') { player.playVideo(); return; } const p = localVideoEl().play(); if (p && p.catch) p.catch(() => {}); },
+    pause() { videoSource === 'local' ? localVideoEl().pause() : player.pauseVideo(); },
+    isPlaying() { return videoSource === 'local' ? !localVideoEl().paused : player.getPlayerState() === YT.PlayerState.PLAYING; },
+    setRate(r) { videoSource === 'local' ? (localVideoEl().playbackRate = r) : player.setPlaybackRate(r); }
+};
+function safeIsPlaying() { try { return videoCtl.ready() && videoCtl.isPlaying(); } catch (e) { return false; } }
+function localVideoEl() { return document.getElementById('localPlayer'); }
+
+function setVideoSource(src) {
+    if (src !== 'youtube' && src !== 'local') return;
+    if (videoCtl.ready()) { try { videoCtl.pause(); } catch (e) { /* ignore */ } }
+    videoSource = src;
+    const isLocal = src === 'local';
+    document.getElementById('srcTab-youtube').classList.toggle('active', !isLocal);
+    document.getElementById('srcTab-local').classList.toggle('active', isLocal);
+    document.getElementById('srcPanel-youtube').classList.toggle('hidden', isLocal);
+    document.getElementById('srcPanel-local').classList.toggle('hidden', !isLocal);
+    document.getElementById('player').classList.toggle('hidden', isLocal);
+    localVideoEl().classList.toggle('hidden', !(isLocal && localReady));
+    document.getElementById('localPlaceholder').classList.toggle('hidden', !(isLocal && !localReady));
+    if (!isLocal && pendingResumeUrl && !player && window.YT && typeof YT.Player === 'function') { loadVideo(); pendingResumeUrl = null; }
+    updatePlayPauseLabel();
+    saveState();
+}
+function onLocalFileSelected(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    soundManager.init();
+    const v = localVideoEl();
+    if (localObjectUrl) URL.revokeObjectURL(localObjectUrl);
+    localReady = false;
+    localObjectUrl = URL.createObjectURL(file);
+    localVideoName = file.name;
+    v.src = localObjectUrl;
+    v.load();
+    renderLocalFileName();
+    saveState();
+}
+function renderLocalFileName() {
+    const el = document.getElementById('localVideoName');
+    if (!localVideoName) { el.textContent = 'カメラロール／端末内の動画ファイルを選択してください'; el.className = 'flex-1 text-xs text-gray-500 truncate'; return; }
+    el.textContent = localReady ? localVideoName : `${localVideoName}（選び直してください）`;
+    el.className = `flex-1 text-xs truncate ${localReady ? 'text-secondary font-bold' : 'text-primary font-bold'}`;
+}
+function initLocalPlayer() {
+    const v = localVideoEl();
+    v.addEventListener('loadedmetadata', () => {
+        localReady = true;
+        v.playbackRate = parseFloat(document.getElementById('speedSelect').value) || 1;
+        v.classList.remove('hidden');
+        document.getElementById('localPlaceholder').classList.add('hidden');
+        renderLocalFileName();
+        startTimeUpdate();
+        renderTimeline();
+        showToast('動画を読み込みました！');
+    });
+    v.addEventListener('error', () => {
+        localReady = false;
+        v.classList.add('hidden');
+        document.getElementById('localPlaceholder').classList.remove('hidden');
+        showToast('この動画は再生できませんでした（HEVC/H.265の可能性があります）');
+    });
+    v.addEventListener('play', updatePlayPauseLabel);
+    v.addEventListener('pause', updatePlayPauseLabel);
+}
+function updatePlayPauseLabel() { document.getElementById('playPauseBtn').textContent = safeIsPlaying() ? '⏸️ 停止' : '▶️ 再生'; }
+
+// YouTube API
+const ytTag = document.createElement('script'); ytTag.src = 'https://www.youtube.com/iframe_api';
+const firstScript = document.getElementsByTagName('script')[0]; firstScript.parentNode.insertBefore(ytTag, firstScript);
+function onYouTubeIframeAPIReady() { if (pendingResumeUrl && videoSource === 'youtube') { loadVideo(); pendingResumeUrl = null; } }
+function loadVideo() {
+    soundManager.init();
+    if (videoSource !== 'youtube') setVideoSource('youtube');
+    const url = document.getElementById('youtubeUrl').value.trim();
+    const videoId = extractVideoId(url);
+    if (!videoId) { showToast('有効なYouTube URLを入力してください'); return; }
+    currentVideoId = videoId;
+    if (player) player.destroy();
+    player = new YT.Player('player', { width: '100%', height: '100%', videoId, playerVars: { playsinline: 1, rel: 0, modestbranding: 1 }, events: { onReady: onPlayerReady, onStateChange: onPlayerStateChange } });
+    showToast('動画を読み込みました！');
+}
+function extractVideoId(url) { const m = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([^&\n?#]+)/); return m ? m[1] : null; }
+function onPlayerReady() { isPlayerReady = true; startTimeUpdate(); renderTimeline(); saveState(); }
+function onPlayerStateChange(e) { if (videoSource === 'youtube') document.getElementById('playPauseBtn').textContent = e.data === YT.PlayerState.PLAYING ? '⏸️ 停止' : '▶️ 再生'; }
+let lastTimelineScale = 0;
+function startTimeUpdate() {
+    if (timeUpdateInterval) clearInterval(timeUpdateInterval);
+    timeUpdateInterval = setInterval(() => {
+        if (!videoCtl.ready()) return;
+        const f = formatTime(videoCtl.getTime());
+        document.getElementById('currentTime').textContent = f;
+        document.getElementById('controllerTime').textContent = f;
+        // 動画の長さが後から判明したら（YouTube はメタデータ取得後）点の位置を描き直す
+        const scale = timelineScale();
+        if (scale !== lastTimelineScale) { lastTimelineScale = scale; renderTimeline(); }
+        updatePlayhead();
+    }, 100);
+}
+function formatTime(s) { s = Math.max(0, s || 0); return `${Math.floor(s / 60)}:${Math.floor(s % 60).toString().padStart(2, '0')}`; }
+function togglePlayPause() { soundManager.init(); if (!videoCtl.ready()) return; videoCtl.isPlaying() ? videoCtl.pause() : videoCtl.play(); updatePlayPauseLabel(); }
+function seekBackward() { if (videoCtl.ready()) videoCtl.seek(videoCtl.getTime() - 5); }
+function seekForward() { if (videoCtl.ready()) videoCtl.seek(videoCtl.getTime() + 5); }
+function changeSpeed() { if (videoCtl.ready()) videoCtl.setRate(parseFloat(document.getElementById('speedSelect').value)); }
+function seekToTime(t, autoplay) {
+    if (!videoCtl.ready()) { showToast(videoSource === 'local' ? '先に端末内の動画を選択してください' : '先に動画を読み込んでください'); return; }
+    videoCtl.seek(t);
+    if (autoplay !== false) videoCtl.play();
+}
+
+// =============================
+// 🕒 タイムライン
+// =============================
+function timelineScale() {
+    const d = videoCtl.ready() ? videoCtl.duration() : 0;
+    if (d && isFinite(d) && d > 0) return d;
+    const maxT = state.log.reduce((m, e) => Math.max(m, e.videoTime || 0), 0);
+    return maxT > 0 ? maxT * 1.1 : 0;
+}
+function renderTimeline() {
+    const el = document.getElementById('timeline-marks'), hint = document.getElementById('timeline-hint');
+    const scale = timelineScale();
+    const marks = state.log.filter(e => e.videoTime != null);
+    if (!scale || marks.length === 0) { el.innerHTML = ''; hint.textContent = marks.length === 0 ? '記録するとここに点が並びます' : ''; renderTimelineLegend(); return; }
+    hint.textContent = `${marks.length}件 / ${formatTime(scale)}`;
+    el.innerHTML = marks.map(e => {
+        const t = typeDef(e.type);
+        const left = Math.min(100, e.videoTime / scale * 100).toFixed(2);
+        const dim = logFilter.type !== 'all' && logFilter.type !== e.type;
+        const title = `${formatTime(e.videoTime)} ${t.label}${outcomeOf(e) ? ' ' + outcomeOf(e) : ''}`;
+        return `<div class="tl-mark ${dim ? 'dim' : ''}" style="left:${left}%; top:${GROUP_LANE[t.group] || 50}%; background:${t.color}" title="${escapeHtml(title)}" onclick="event.stopPropagation(); seekToTime(${adjTime(e.videoTime)})"></div>`;
+    }).join('');
+    renderTimelineLegend();
+}
+function renderTimelineLegend() {
+    const counts = {};
+    state.log.forEach(e => { counts[e.type] = (counts[e.type] || 0) + 1; });
+    document.getElementById('timeline-legend').innerHTML = PLAY_TYPES.map(t => {
+        const active = logFilter.type === t.key;
+        return `<button onclick="toggleTypeFilter('${t.key}')" class="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border transition ${active ? 'border-primary bg-primary/10 text-primary font-bold' : 'border-gray-200 text-gray-500 hover:border-gray-300'}"><span class="inline-block w-2 h-2 rounded-full" style="background:${t.color}"></span>${t.label}<span class="font-mono text-gray-400">${counts[t.key] || 0}</span></button>`;
+    }).join('');
+}
+function onTimelineClick(ev) {
+    const scale = timelineScale();
+    if (!scale || !videoCtl.ready()) return;
+    const rect = ev.currentTarget.getBoundingClientRect();
+    const frac = Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width));
+    videoCtl.seek(frac * scale);
+}
+function updatePlayhead() {
+    const scale = timelineScale(), ph = document.getElementById('timeline-playhead');
+    if (!scale || !videoCtl.ready()) { ph.style.left = '0%'; return; }
+    ph.style.left = Math.min(100, videoCtl.getTime() / scale * 100) + '%';
+}
+
+// =============================
+// ✍️ 記録（1タップ → 結末チップ → 自動再開）
+// =============================
+function recordPlay(typeKey) {
+    const t = typeDef(typeKey);
+    if (!t) return;
+    soundManager.init(); soundManager.playClickSound();
+    const wasPlaying = safeIsPlaying();
+    let resume = wasPlaying;
+    if (pending) { resume = resume || pending.resume; finishPending(false); }
+    if (settings.autoPause && wasPlaying) videoCtl.pause();
+    const entry = {
+        id: ++state.counter, type: typeKey,
+        videoTime: videoCtl.ready() ? videoCtl.getTime() : null,
+        videoId: videoSource === 'local' ? null : currentVideoId,
+        tags: emptyTagsFor(typeKey), memo: '', createdAt: Date.now()
+    };
+    state.log.push(entry);
+    if (t.quick && t.quick.length) {
+        pending = { id: entry.id, step: 0, resume: settings.autoPause && resume };
+    } else {
+        pending = null;
+        if (settings.autoPause && resume) videoCtl.play();
+    }
+    render();
+    showToast(`${t.emoji} ${t.label} を記録${entry.videoTime != null ? ' (' + formatTime(entry.videoTime) + ')' : ''}`);
+}
+function pendingEntry() { return pending ? state.log.find(e => e.id === pending.id) : null; }
+function currentQuickAxis() {
+    const e = pendingEntry(); if (!e) return null;
+    const k = typeDef(e.type).quick[pending.step];
+    return k ? axisDefOf(e.type, k) : null;
+}
+function quickSelectIndex(i) {
+    const e = pendingEntry(), a = currentQuickAxis();
+    if (!e || !a) return;
+    const o = axisOptions(e.type, a.key)[i];
+    if (!o) return;
+    e.tags[a.key] = o;
+    isGood(e) ? soundManager.playSuccessSound() : isTO(e) ? soundManager.playMissSound() : soundManager.playNeutralSound();
+    pending.step += 1;
+    if (pending.step >= typeDef(e.type).quick.length) finishPending(true); else render();
+}
+function quickSkip() {
+    const e = pendingEntry(); if (!e) return;
+    pending.step += 1;
+    if (pending.step >= typeDef(e.type).quick.length) finishPending(true); else render();
+}
+function quickDetail() { const e = pendingEntry(); if (!e) return; const id = e.id; finishPending(false); openEditor(id); }
+function finishPending(resumeVideo) {
+    if (!pending) return;
+    const p = pending; pending = null;
+    if (resumeVideo && p.resume && videoCtl.ready() && !safeIsPlaying()) { try { videoCtl.play(); } catch (e) { /* ignore */ } }
+    render();
+}
+function renderQuickStrip() {
+    const el = document.getElementById('quick-strip');
+    const e = pendingEntry(), a = currentQuickAxis();
+    if (!e || !a) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    const t = typeDef(e.type);
+    const chips = axisOptions(e.type, a.key).map((o, i) =>
+        `<button onclick="quickSelectIndex(${i})" class="btn-press quick-chip">${i < 9 ? `<span class="quick-num">${i + 1}</span>` : ''}${escapeHtml(o)}</button>`
+    ).join('');
+    el.innerHTML = `
+        <div class="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+            <div class="text-xs font-bold text-secondary">
+                <span style="color:${t.color}">${t.emoji} ${t.label}</span>
+                ${e.videoTime != null ? `<span class="font-mono text-gray-400 font-normal">${formatTime(e.videoTime)}</span>` : ''}
+                <span class="mx-1 text-gray-300">—</span>${escapeHtml(a.label)}は？
+                <span class="text-[10px] text-gray-400 font-normal">(${pending.step + 1}/${t.quick.length})</span>
+            </div>
+            <div class="flex gap-1">
+                <button onclick="quickDetail()" class="text-[10px] text-gray-600 border border-gray-300 rounded px-2 py-1 bg-white hover:bg-gray-50 font-medium">詳細…</button>
+                <button onclick="quickSkip()" class="text-[10px] text-gray-600 border border-gray-300 rounded px-2 py-1 bg-white hover:bg-gray-50 font-medium">スキップ ⏎</button>
+            </div>
+        </div>
+        <div class="flex flex-wrap gap-1.5">${chips}</div>
+        ${t.hint ? `<p class="text-[9px] text-gray-400 mt-1.5">${escapeHtml(t.hint)}</p>` : ''}`;
+    el.classList.remove('hidden');
+}
+function renderPlayButtons() {
+    document.getElementById('play-buttons').innerHTML = PLAY_TYPES.map(t =>
+        `<button onclick="recordPlay('${t.key}')" class="btn-press play-btn ${t.btn} font-bold py-2 rounded-lg transition shadow-md flex flex-col items-center leading-tight gap-0.5" title="${escapeHtml(t.label)}（${keyLabel(t.hotkey)}キー）">
+            <span class="play-count" data-count-for="${t.key}"></span>
+            <span class="text-base">${t.emoji}</span>
+            <span class="text-[11px]">${escapeHtml(t.label)}</span>
+        </button>`
+    ).join('');
+    document.getElementById('hotkeyHelp').innerHTML = PLAY_TYPES.map(t => `<span><kbd class="bg-gray-200 px-1 rounded">${keyLabel(t.hotkey)}</kbd> ${escapeHtml(t.label)}</span>`).join('');
+}
+function updatePlayCounts() {
+    const counts = {};
+    state.log.forEach(e => { counts[e.type] = (counts[e.type] || 0) + 1; });
+    document.querySelectorAll('[data-count-for]').forEach(el => { const n = counts[el.dataset.countFor] || 0; el.textContent = n ? String(n) : ''; });
+    document.getElementById('controllerCount').textContent = state.log.length ? `${state.log.length}件記録` : '';
+}
+function undoLast() {
+    if (state.log.length === 0) return;
+    const l = state.log.pop();
+    if (pending && pending.id === l.id) pending = null;
+    render();
+    showToast(`取り消し: ${typeDef(l.type).label}`);
+}
+function deleteEntry(id) {
+    state.log = state.log.filter(e => e.id !== id);
+    if (pending && pending.id === id) pending = null;
+    render();
+}
+function updateUndoButton() { const d = state.log.length === 0; document.getElementById('undoBtn').disabled = d; document.getElementById('controller-undo-btn').disabled = d; }
+
+// =============================
+// 🏷️ 詳細エディタ
+// =============================
+function openEditor(id) {
+    const e = state.log.find(x => x.id === id);
+    if (!e) return;
+    ensureEntry(e);
+    editingId = id; editingType = e.type; editingTags = Object.assign({}, e.tags);
+    document.getElementById('editor-type').innerHTML = PLAY_TYPES.map(t => `<option value="${t.key}" ${t.key === e.type ? 'selected' : ''}>${t.emoji} ${escapeHtml(t.label)}</option>`).join('');
+    document.getElementById('editor-time').textContent = e.videoTime != null ? formatTime(e.videoTime) : '--:--';
+    document.getElementById('editor-memo').value = e.memo || '';
+    renderEditorAxes();
+    document.getElementById('editor-modal').classList.add('active');
+}
+function changeEditorType(k) { if (!typeDef(k) || k === editingType) return; editingType = k; editingTags = emptyTagsFor(k); renderEditorAxes(); }
+function renderEditorAxes() {
+    const c = document.getElementById('editor-axes');
+    const fake = { type: editingType, tags: editingTags };
+    const axes = typeDef(editingType).axes.filter(a => axisApplies(a, fake));
+    c.innerHTML = axes.map(a => {
+        const cur = editingTags[a.key] || null;
+        const btns = axisOptions(editingType, a.key).map((o, i) =>
+            `<button onclick="selectAxisOption('${a.key}', ${i})" class="btn-press px-2 py-1 rounded-lg text-[11px] font-medium border transition ${cur === o ? 'bg-primary text-white border-primary' : 'bg-gray-50 text-gray-600 border-gray-200 hover:border-primary/40'}">${escapeHtml(o)}</button>`
+        ).join('');
+        return `<div class="mb-3">
+            <div class="flex items-center justify-between mb-1.5">
+                <label class="text-[10px] text-gray-500 font-bold uppercase tracking-wide">${escapeHtml(a.label)}</label>
+                <div class="flex gap-2">
+                    ${cur ? `<button onclick="selectAxisOption('${a.key}', -1)" class="text-[9px] text-gray-400 hover:text-rose-500">クリア</button>` : ''}
+                    <button onclick="addCustomOption('${a.key}')" class="text-[9px] text-gray-400 hover:text-primary">＋選択肢を追加</button>
+                </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5">${btns}</div>
+        </div>`;
+    }).join('');
+}
+function selectAxisOption(axisKey, idx) {
+    if (idx < 0) { editingTags[axisKey] = null; }
+    else { const o = axisOptions(editingType, axisKey)[idx]; editingTags[axisKey] = editingTags[axisKey] === o ? null : o; }
+    renderEditorAxes();
+}
+function addCustomOption(axisKey) {
+    const v = (prompt('追加する選択肢を入力') || '').trim().replace(/[<>"]/g, '');
+    if (!v) return;
+    const k = `${editingType}.${axisKey}`;
+    if (!customOptions[k]) customOptions[k] = [];
+    if (!axisOptions(editingType, axisKey).includes(v)) customOptions[k].push(v);
+    saveCustom();
+    editingTags[axisKey] = v;
+    renderEditorAxes();
+}
+function setEditorTimeToCurrent() {
+    if (!videoCtl.ready()) { showToast('動画が読み込まれていません'); return; }
+    const e = state.log.find(x => x.id === editingId);
+    if (!e) return;
+    e.videoTime = videoCtl.getTime();
+    e.videoId = videoSource === 'local' ? null : currentVideoId;
+    document.getElementById('editor-time').textContent = formatTime(e.videoTime);
+}
+function byTime(a, b) { const ta = a.videoTime == null ? Infinity : a.videoTime, tb = b.videoTime == null ? Infinity : b.videoTime; return (ta - tb) || (a.id - b.id); }
+function nextUntagged(fromId) {
+    const sorted = [...state.log].sort(byTime);
+    const idx = sorted.findIndex(x => x.id === fromId);
+    const after = sorted.slice(idx + 1).find(x => isUntagged(x));
+    if (after) return after;
+    return sorted.slice(0, Math.max(0, idx)).find(x => isUntagged(x)) || null;
+}
+function saveEditor(gotoNext) {
+    const e = state.log.find(x => x.id === editingId);
+    if (e) { e.type = editingType; e.tags = Object.assign(emptyTagsFor(editingType), editingTags); e.memo = document.getElementById('editor-memo').value.trim(); }
+    const savedId = editingId;
+    closeEditor();
+    render();
+    if (!gotoNext) { showToast('保存しました'); return; }
+    const next = nextUntagged(savedId);
+    if (!next) { showToast('未タグのプレーはもうありません 🎉'); return; }
+    if (next.videoTime != null && videoCtl.ready()) seekToTime(adjTime(next.videoTime), false);
+    openEditor(next.id);
+}
+function deleteEntryFromEditor() { if (!confirm('このプレーを削除しますか？')) return; const id = editingId; closeEditor(); deleteEntry(id); showToast('削除しました'); }
+function closeEditor() { document.getElementById('editor-modal').classList.remove('active'); editingId = null; editingTags = {}; editingType = null; }
+
+// =============================
+// 📝 プレーログ
+// =============================
+function setLogFilter(key, value) { logFilter[key] = value; renderLog(); renderTimeline(); }
+function toggleTypeFilter(k) {
+    logFilter.type = logFilter.type === k ? 'all' : k;
+    document.getElementById('filter-type').value = logFilter.type;
+    renderLog(); renderTimeline();
+}
+function passesLogFilter(e) {
+    if (logFilter.type !== 'all' && e.type !== logFilter.type) return false;
+    if (logFilter.untagged && !isUntagged(e)) return false;
+    return true;
+}
+function filteredSorted() { const rows = state.log.filter(passesLogFilter).sort(byTime); return logFilter.order === 'desc' ? rows.reverse() : rows; }
+function renderLog() {
+    const el = document.getElementById('playLog'), countEl = document.getElementById('logCount');
+    const total = state.log.length, rows = filteredSorted();
+    const isFiltered = logFilter.type !== 'all' || logFilter.untagged;
+    countEl.textContent = total === 0 ? '' : (isFiltered ? `(${rows.length}/${total}件)` : `(${total}件)`);
+    if (total === 0) { el.innerHTML = '<p class="text-center text-gray-400 text-xs py-3">まだ記録がありません。下のボタンでプレーを記録してください</p>'; return; }
+    if (rows.length === 0) { el.innerHTML = '<p class="text-center text-gray-400 text-xs py-3">条件に合う記録がありません</p>'; return; }
+    el.innerHTML = rows.slice(0, 150).map(e => {
+        const t = typeDef(e.type);
+        const jt = e.videoTime != null ? adjTime(e.videoTime) : null;
+        const timeChip = jt != null
+            ? `<button onclick="seekToTime(${jt})" title="${settings.seekOffset > 0 ? `記録の${settings.seekOffset}秒手前にジャンプ` : 'この瞬間にジャンプ'}" class="btn-press font-mono text-primary bg-primary/10 hover:bg-primary/20 px-1.5 py-0.5 rounded transition whitespace-nowrap">▶ ${formatTime(jt)}</button>`
+            : '<span class="font-mono text-gray-300 px-1.5">--:--</span>';
+        const o = outcomeOf(e);
+        const outcomeChip = o ? `<span class="px-1.5 py-0.5 rounded font-bold whitespace-nowrap ${isGood(e) ? 'bg-green-100 text-green-700' : isTO(e) ? 'bg-red-100 text-red-700' : 'bg-secondary/10 text-secondary'}">${escapeHtml(o)}</span>` : '';
+        const others = t.axes.filter(a => a.key !== 'outcome' && e.tags[a.key]).map(a => `<span class="bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded whitespace-nowrap">${escapeHtml(e.tags[a.key])}</span>`).join('');
+        const memo = e.memo ? `<span class="text-gray-500 italic truncate max-w-[160px]">${escapeHtml(e.memo)}</span>` : '';
+        const untagged = isUntagged(e);
+        const isPend = pending && pending.id === e.id;
+        return `<div class="flex flex-wrap items-center gap-x-2 gap-y-1 p-1.5 border-b border-gray-100 last:border-b-0 text-[10px] ${isPend ? 'bg-orange-50' : ''}">
+            ${timeChip}
+            <span class="px-1.5 py-0.5 rounded font-bold whitespace-nowrap ${t.chip}">${t.emoji} ${escapeHtml(t.label)}</span>
+            ${outcomeChip}${others}${memo}
+            <button onclick="openEditor(${e.id})" class="btn-press ml-auto shrink-0 text-[9px] ${untagged ? 'text-gray-400 border-gray-200 hover:text-primary hover:border-primary/30' : 'text-primary border-primary/30'} border rounded px-1.5 py-0.5 transition">${untagged ? '＋タグ' : '✎ 編集'}</button>
+        </div>`;
+    }).join('');
+}
+async function copyLinks() {
+    const rows = filteredSorted().filter(e => e.videoTime != null);
+    const lines = rows.map(e => {
+        const t = typeDef(e.type), jt = adjTime(e.videoTime), vid = e.videoId || currentVideoId;
+        const url = vid ? ` https://youtu.be/${vid}?t=${Math.floor(jt)}` : '';
+        return `${formatTime(jt)} ${t.label}${outcomeOf(e) ? ' ' + outcomeOf(e) : ''}${url}`;
+    });
+    if (!lines.length) { showToast('コピーできるプレーがありません'); return; }
+    try { await navigator.clipboard.writeText(lines.join('\n')); showToast(`${lines.length}件のリンクをコピーしました`); }
+    catch (e) { prompt('コピーしてください', lines.join('\n')); }
+}
+
+// =============================
+// 📊 集計
+// =============================
+function groupTouches(log) {
+    const on = log.filter(e => ON_BALL.has(e.type)).sort(byTime);
+    const groups = [];
+    let cur = null, lastT = null, closed = true;
+    on.forEach(e => {
+        const t = e.videoTime;
+        const gap = (t == null || lastT == null) ? Infinity : t - lastT;
+        if (closed || gap > settings.touchGap) { cur = []; groups.push(cur); }
+        cur.push(e);
+        lastT = t;
+        closed = TOUCH_END.has(e.type) || isTO(e);
+    });
+    return groups;
+}
+function computeSummary(log) {
+    const s = { plays: log.length, p2m: 0, p2a: 0, p3m: 0, p3a: 0, ftm: 0, fta: 0, shotsNoResult: 0, passes: 0, ast: 0, hockey: 0, drives: 0, drivesGood: 0, handle: 0, to: 0, oreb: 0, dreb: 0, reb: 0, offball: 0, offballGood: 0, def: 0, defGood: 0, endShot: 0, endPass: 0, endTO: 0, endKeep: 0, touches: 0 };
+    log.forEach(e => {
+        const o = outcomeOf(e);
+        switch (e.type) {
+            case 'shot':
+                if (!o) { s.shotsNoResult++; break; }
+                if (o.startsWith('2P')) { s.p2a++; if (o === '2P成功') s.p2m++; }
+                else if (o.startsWith('3P')) { s.p3a++; if (o === '3P成功') s.p3m++; }
+                else if (o.startsWith('FT')) { s.fta++; if (o === 'FT成功') s.ftm++; }
+                break;
+            case 'pass': s.passes++; if (o === 'アシスト') s.ast++; if (o === 'ホッケーアシスト') s.hockey++; break;
+            case 'drive': s.drives++; if (isGood(e)) s.drivesGood++; break;
+            case 'handle': s.handle++; break;
+            case 'reb': s.reb++; if (e.tags.kind === 'オフェンス') s.oreb++; else if (e.tags.kind === 'ディフェンス') s.dreb++; break;
+            case 'offball': s.offball++; if (isGood(e)) s.offballGood++; break;
+            case 'def': s.def++; if (isGood(e)) s.defGood++; break;
+        }
+        if (isTO(e)) s.to++;
+    });
+    s.fgm = s.p2m + s.p3m; s.fga = s.p2a + s.p3a;
+    s.pts = s.p2m * 2 + s.p3m * 3 + s.ftm;
+    const touches = groupTouches(log);
+    s.touches = touches.length;
+    touches.forEach(g => {
+        const last = g[g.length - 1];
+        if (isTO(last)) s.endTO++;
+        else if (last.type === 'shot') s.endShot++;
+        else if (last.type === 'pass') s.endPass++;
+        else s.endKeep++;
+    });
+    return s;
+}
+function tile(label, value, sub, color) {
+    return `<div class="bg-gray-50 rounded-lg p-2.5 border border-gray-100">
+        <div class="text-[10px] text-gray-500 font-bold">${label}</div>
+        <div class="font-display text-2xl leading-none mt-1" style="color:${color || '#1e293b'}">${value}</div>
+        ${sub ? `<div class="text-[10px] text-gray-400 mt-1 leading-tight">${sub}</div>` : ''}
+    </div>`;
+}
+function renderSummary() {
+    const s = computeSummary(state.log);
+    const ppt = s.touches > 0 ? (s.pts / s.touches).toFixed(2) : '-';
+    document.getElementById('summaryTiles').innerHTML = [
+        tile('🤲 タッチ', s.touches, `1タッチあたり ${ppt} 点`),
+        tile('🏀 PTS', s.pts, `FG ${s.fgm}/${s.fga} (${pct(s.fgm, s.fga)}) ・ 3P ${s.p3m}/${s.p3a} ・ FT ${s.ftm}/${s.fta}${s.shotsNoResult ? ` ・ 結果未入力 ${s.shotsNoResult}` : ''}`, '#3b82f6'),
+        tile('🎯 AST', s.ast, `ホッケー ${s.hockey} ・ パス ${s.passes}本`, '#22c55e'),
+        tile('🚀 ドライブ', s.drives, `成功率 ${pct(s.drivesGood, s.drives)}`, '#EA580C'),
+        tile('❌ TO', s.to, s.touches > 0 ? `タッチあたり ${pct(s.to, s.touches)}` : '', '#ef4444'),
+        tile('🙌 REB', s.reb, `OR ${s.oreb} ・ DR ${s.dreb}`, '#f59e0b'),
+        tile('🏃 オフボール', s.offball, `効果あり ${pct(s.offballGood, s.offball)}`, '#14b8a6'),
+        tile('🛡️ DEF', s.def, `成功率 ${pct(s.defGood, s.def)}`, '#334155')
+    ].join('');
+
+    const tb = document.getElementById('touchBreakdown');
+    if (s.touches === 0) { tb.innerHTML = '<p class="text-center text-gray-400 text-xs py-2">ボール保持プレー（シュート・パス・ドライブ・キープ・TO）を記録すると集計されます</p>'; return; }
+    const segs = [
+        { l: 'シュート', n: s.endShot, c: '#3b82f6' }, { l: 'パス', n: s.endPass, c: '#22c55e' },
+        { l: 'TO', n: s.endTO, c: '#ef4444' }, { l: 'キープのみ', n: s.endKeep, c: '#8b5cf6' }
+    ].filter(x => x.n > 0);
+    tb.innerHTML = `<div class="flex h-3 rounded overflow-hidden mb-2">${segs.map(x => `<div style="width:${(x.n / s.touches * 100).toFixed(1)}%; background:${x.c}" title="${x.l} ${x.n}"></div>`).join('')}</div>
+        <div class="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-gray-600">${segs.map(x => `<span class="flex items-center gap-1"><span class="inline-block w-2 h-2 rounded-full" style="background:${x.c}"></span>${x.l} <span class="font-bold text-secondary">${x.n}</span> <span class="text-gray-400">(${pct(x.n, s.touches)})</span></span>`).join('')}</div>`;
+}
+function initSelects() {
+    document.getElementById('filter-type').innerHTML = '<option value="all">種類: すべて</option>' + PLAY_TYPES.map(t => `<option value="${t.key}">${t.emoji} ${escapeHtml(t.label)}</option>`).join('');
+    document.getElementById('cross-type').innerHTML = PLAY_TYPES.map(t => `<option value="${t.key}" ${t.key === crossType ? 'selected' : ''}>${t.emoji} ${escapeHtml(t.label)}</option>`).join('');
+    fillCrossAxis();
+}
+function fillCrossAxis() {
+    const t = typeDef(crossType);
+    if (!t.axes.some(a => a.key === crossAxis)) crossAxis = t.axes[0].key;
+    document.getElementById('cross-axis').innerHTML = t.axes.map(a => `<option value="${a.key}" ${a.key === crossAxis ? 'selected' : ''}>${escapeHtml(a.label)}</option>`).join('');
+}
+function setCrossType(v) { crossType = v; fillCrossAxis(); renderCross(); }
+function setCrossAxis(v) { crossAxis = v; renderCross(); }
+function renderCross() {
+    const el = document.getElementById('crossTab');
+    const t = typeDef(crossType), axis = axisDefOf(crossType, crossAxis);
+    const rows = state.log.filter(e => e.type === crossType);
+    if (rows.length === 0) { el.innerHTML = `<p class="text-center text-gray-400 text-xs py-4">${t.emoji} ${escapeHtml(t.label)} の記録がまだありません</p>`; return; }
+    const groups = axisOptions(crossType, axis.key).map(o => ({ label: o, items: rows.filter(e => e.tags[axis.key] === o) })).filter(g => g.items.length > 0);
+    const none = rows.filter(e => !e.tags[axis.key]);
+    if (none.length) groups.push({ label: '（未設定）', items: none, none: true });
+    const showGood = !!t.good;
+    const goodCell = arr => {
+        if (!showGood) return '';
+        const g = arr.filter(isGood).length, n = arr.length;
+        const p = n ? Math.round(g / n * 100) : 0;
+        const color = p >= 50 ? 'text-green-600' : p >= 33 ? 'text-amber-600' : 'text-red-500';
+        return `<td class="p-2 text-center font-mono"><span class="font-bold text-secondary">${g}/${n}</span> <span class="${color} font-bold">${pct(g, n)}</span></td>`;
+    };
+    let html = `<div class="overflow-x-auto no-scrollbar"><table class="w-full text-xs"><thead><tr class="text-gray-400 text-[10px] border-b border-gray-200">
+        <th class="p-2 text-left font-bold">${escapeHtml(axis.label)}</th><th class="p-2 text-center">回数</th><th class="p-2 text-left w-1/3">割合</th>${showGood ? `<th class="p-2 text-center">${escapeHtml(t.goodLabel || '良い結末')}</th>` : ''}
+    </tr></thead><tbody>`;
+    groups.forEach((g, idx) => {
+        const share = g.items.length / rows.length * 100;
+        html += `<tr class="${idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'}">
+            <td class="p-2 font-bold ${g.none ? 'text-gray-400' : 'text-secondary'}">${escapeHtml(g.label)}</td>
+            <td class="p-2 text-center font-mono font-bold text-secondary">${g.items.length}</td>
+            <td class="p-2"><div class="flex items-center gap-2"><div class="flex-1 h-1.5 bg-gray-100 rounded overflow-hidden"><div style="width:${share.toFixed(1)}%; background:${t.color}" class="h-full"></div></div><span class="font-mono text-gray-500 w-9 text-right">${Math.round(share)}%</span></div></td>
+            ${goodCell(g.items)}
+        </tr>`;
+    });
+    html += `<tr class="border-t-2 border-gray-200 bg-secondary/5"><td class="p-2 font-bold text-secondary">合計</td><td class="p-2 text-center font-mono font-bold text-secondary">${rows.length}</td><td class="p-2"></td>${goodCell(rows)}</tr>`;
+    html += '</tbody></table></div>';
+    el.innerHTML = html;
+}
+
+// =============================
+// 💾 保存・履歴・推移
+// =============================
+function loadHistory() { try { const raw = localStorage.getItem(HISTORY_KEY); return raw ? JSON.parse(raw) : []; } catch (e) { return []; } }
+function saveHistory(arr) { try { localStorage.setItem(HISTORY_KEY, JSON.stringify(arr)); return true; } catch (e) { alert('ストレージ容量が不足しています。古い試合を削除してから再試行してください。'); return false; } }
+function saveCurrentGame() {
+    if (state.log.length === 0) { showToast('記録がありません'); return; }
+    const gi = readGameInfo();
+    if (!gi.date) { gi.date = today(); document.getElementById('game-date').value = gi.date; }
+    const hist = loadHistory();
+    const existingIdx = state.gameId ? hist.findIndex(g => g.id === state.gameId) : -1;
+    const entry = {
+        id: existingIdx >= 0 ? state.gameId : `mpt-${Date.now()}`,
+        savedAt: new Date().toISOString(), source: 'myplay', gameInfo: gi,
+        video: { url: document.getElementById('youtubeUrl').value, videoId: currentVideoId, source: videoSource, localVideoName },
+        settings: { seekOffset: settings.seekOffset, touchGap: settings.touchGap },
+        log: state.log.map(e => Object.assign({}, e, { tags: Object.assign({}, e.tags) }))
+    };
+    if (existingIdx >= 0) hist[existingIdx] = entry; else hist.unshift(entry);
+    if (!saveHistory(hist)) return;
+    state.gameId = entry.id;
+    saveState();
+    showToast(existingIdx >= 0 ? '上書き保存しました' : '試合を保存しました');
+    renderTrend();
+}
+function openHistoryModal() { renderHistoryList(); document.getElementById('history-modal').classList.add('active'); }
+function closeHistoryModal() { document.getElementById('history-modal').classList.remove('active'); }
+function gameTitle(g) { const gi = g.gameInfo || {}; return [gi.date || '---', gi.opponent ? `vs ${gi.opponent}` : '', gi.event || ''].filter(Boolean).join(' '); }
+function renderHistoryList() {
+    const el = document.getElementById('history-list'), hist = loadHistory();
+    if (hist.length === 0) { el.innerHTML = '<p class="text-center text-gray-400 text-xs py-4">保存した試合がありません</p>'; return; }
+    el.innerHTML = hist.map(g => {
+        const s = computeSummary((g.log || []).map(ensureEntry));
+        const cur = g.id === state.gameId;
+        return `<div class="border ${cur ? 'border-primary/40 bg-primary/5' : 'border-gray-200'} rounded-lg p-2">
+            <div class="flex justify-between items-center gap-2">
+                <div class="min-w-0">
+                    <div class="text-xs font-bold text-secondary truncate">${cur ? '<span class="text-primary">●</span> ' : ''}${escapeHtml(gameTitle(g))}</div>
+                    <div class="text-[10px] text-gray-400 truncate">${s.plays}プレー ・ ${s.touches}タッチ ・ ${s.pts}点 ・ AST ${s.ast} ・ TO ${s.to}</div>
+                </div>
+                <div class="flex gap-1 shrink-0">
+                    <button onclick="restoreGame('${g.id}')" class="text-[10px] text-primary border border-primary/30 rounded px-2 py-1 hover:bg-primary/5 font-bold">復元</button>
+                    <button onclick="deleteSavedGame('${g.id}')" class="text-[10px] text-red-400 border border-red-200 rounded px-2 py-1 hover:bg-red-50 font-bold">削除</button>
+                </div>
+            </div>
+        </div>`;
+    }).join('');
+}
+function deleteSavedGame(id) {
+    if (!confirm('この試合を削除しますか？')) return;
+    saveHistory(loadHistory().filter(g => g.id !== id));
+    if (state.gameId === id) { state.gameId = null; saveState(); }
+    renderHistoryList(); renderTrend();
+}
+function restoreGame(id) {
+    const g = loadHistory().find(x => x.id === id);
+    if (!g) return;
+    if (state.log.length && !confirm('現在の記録を破棄して、この試合を読み込みますか？')) return;
+    pending = null;
+    state.log = (g.log || []).map(e => ensureEntry(Object.assign({}, e, { tags: Object.assign({}, e.tags) })));
+    state.counter = state.log.reduce((m, e) => Math.max(m, e.id || 0), 0);
+    state.gameId = g.id;
+    writeGameInfo(g.gameInfo || {});
+    if (g.settings) { if (typeof g.settings.seekOffset === 'number') settings.seekOffset = g.settings.seekOffset; if (typeof g.settings.touchGap === 'number') settings.touchGap = g.settings.touchGap; }
+    applySettingsToUI();
+    const v = g.video || {};
+    document.getElementById('youtubeUrl').value = v.url || '';
+    currentVideoId = v.videoId || (v.url ? extractVideoId(v.url) : null);
+    closeHistoryModal();
+    if (v.source === 'local') {
+        localReady = false; localVideoEl().removeAttribute('src');
+        if (localObjectUrl) { URL.revokeObjectURL(localObjectUrl); localObjectUrl = null; }
+        localVideoName = v.localVideoName || '';
+        setVideoSource('local'); renderLocalFileName();
+        showToast('試合を読み込みました（動画は選び直してください）');
+    } else {
+        setVideoSource('youtube');
+        if (currentVideoId && window.YT && typeof YT.Player === 'function') loadVideo();
+        showToast('試合を読み込みました');
+    }
+    render();
+}
+function renderTrend() {
+    const el = document.getElementById('trendTable'), hist = loadHistory();
+    if (hist.length === 0) { el.innerHTML = '<p class="text-center text-gray-400 text-xs py-4">保存した試合がありません（「💾 保存」で試合を保存してください）</p>'; return; }
+    const games = hist.map(g => ({ g, s: computeSummary((g.log || []).map(ensureEntry)) })).sort((a, b) => ((b.g.gameInfo || {}).date || '').localeCompare((a.g.gameInfo || {}).date || ''));
+    const cols = [
+        { l: 'タッチ', f: s => s.touches }, { l: 'PTS', f: s => s.pts, bold: true }, { l: 'FG', f: s => `${s.fgm}/${s.fga}` }, { l: '3P', f: s => `${s.p3m}/${s.p3a}` },
+        { l: 'AST', f: s => s.ast }, { l: 'DRV', f: s => `${s.drives}${s.drives ? ` (${pct(s.drivesGood, s.drives)})` : ''}` }, { l: 'TO', f: s => s.to },
+        { l: 'REB', f: s => s.reb }, { l: 'OFF', f: s => s.offball }, { l: 'DEF', f: s => s.def }
+    ];
+    let html = `<div class="overflow-x-auto no-scrollbar border border-gray-100 rounded-lg"><table class="w-full text-xs"><thead class="bg-secondary text-white"><tr><th class="p-2 text-left sticky left-0 bg-secondary whitespace-nowrap">試合</th>${cols.map(c => `<th class="p-2 text-center whitespace-nowrap">${c.l}</th>`).join('')}</tr></thead><tbody>`;
+    games.forEach(({ g, s }, idx) => {
+        const bg = idx % 2 === 0 ? 'bg-white' : 'bg-gray-50';
+        html += `<tr class="${bg}"><td class="p-2 font-bold text-secondary sticky left-0 ${bg} whitespace-nowrap">${g.id === state.gameId ? '<span class="text-primary">●</span> ' : ''}${escapeHtml(gameTitle(g))}</td>${cols.map(c => `<td class="p-2 text-center ${c.bold ? 'font-bold text-secondary' : 'text-gray-600'}">${c.f(s)}</td>`).join('')}</tr>`;
+    });
+    const sum = games.reduce((acc, { s }) => { Object.keys(s).forEach(k => { acc[k] = (acc[k] || 0) + (typeof s[k] === 'number' ? s[k] : 0); }); return acc; }, {});
+    const n = games.length;
+    const avg = {}; Object.keys(sum).forEach(k => { avg[k] = sum[k] / n; });
+    const avgCols = [
+        { f: a => a.touches.toFixed(1) }, { f: a => a.pts.toFixed(1) }, { f: a => pct(sum.fgm, sum.fga) }, { f: a => pct(sum.p3m, sum.p3a) },
+        { f: a => a.ast.toFixed(1) }, { f: a => `${a.drives.toFixed(1)} (${pct(sum.drivesGood, sum.drives)})` }, { f: a => a.to.toFixed(1) },
+        { f: a => a.reb.toFixed(1) }, { f: a => a.offball.toFixed(1) }, { f: a => a.def.toFixed(1) }
+    ];
+    html += `<tr class="border-t-2 border-gray-200 bg-secondary/5"><td class="p-2 font-bold text-secondary sticky left-0 bg-secondary/5 whitespace-nowrap">平均 (${n}試合)</td>${avgCols.map(c => `<td class="p-2 text-center font-bold text-secondary">${c.f(avg)}</td>`).join('')}</tr>`;
+    html += '</tbody></table></div>';
+    el.innerHTML = html;
+}
+function resetGame() {
+    if (!confirm('記録をリセットしますか？（💾保存した試合は残りますが、記録中の内容は消えます）')) return;
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
+    state.log = []; state.counter = 0; state.gameId = null; pending = null;
+    writeGameInfo({ date: today() });
+    render(); renderTrend();
+}
+
+// =============================
+// 📥 CSV
+// =============================
+function exportCSV() {
+    if (state.log.length === 0) { showToast('記録がありません'); return; }
+    const gi = readGameInfo(), s = computeSummary(state.log);
+    const esc = v => { const str = String(v == null ? '' : v); return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str; };
+    let csv = '=== 試合情報 ===\n';
+    csv += `日付,${esc(gi.date)}\n選手,${esc(gi.myName)}\n相手,${esc(gi.opponent)}\n大会・会場,${esc(gi.event)}\n\n`;
+    csv += '=== サマリー ===\n';
+    [['タッチ', s.touches], ['PTS', s.pts], ['FG成功', s.fgm], ['FG試投', s.fga], ['2P成功', s.p2m], ['2P試投', s.p2a], ['3P成功', s.p3m], ['3P試投', s.p3a], ['FT成功', s.ftm], ['FT試投', s.fta],
+     ['AST', s.ast], ['ホッケーAST', s.hockey], ['パス本数', s.passes], ['ドライブ', s.drives], ['ドライブ成功', s.drivesGood], ['TO', s.to], ['OR', s.oreb], ['DR', s.dreb],
+     ['オフボール', s.offball], ['オフボール効果あり', s.offballGood], ['DEF', s.def], ['DEF成功', s.defGood],
+     ['タッチ終了:シュート', s.endShot], ['タッチ終了:パス', s.endPass], ['タッチ終了:TO', s.endTO], ['タッチ終了:キープのみ', s.endKeep]
+    ].forEach(r => { csv += `${esc(r[0])},${esc(r[1])}\n`; });
+    csv += '\n=== プレーログ ===\n';
+    csv += ['動画時間', 'プレー', '結末', '種類', 'その他タグ', 'メモ', '動画URL(頭出し)'].map(esc).join(',') + '\n';
+    [...state.log].sort(byTime).forEach(e => {
+        const t = typeDef(e.type), jt = adjTime(e.videoTime), vid = e.videoId || currentVideoId;
+        const url = (vid && jt != null) ? `https://youtu.be/${vid}?t=${Math.floor(jt)}` : '';
+        const others = t.axes.filter(a => a.key !== 'outcome' && a.key !== 'kind' && e.tags[a.key]).map(a => `${a.label}=${e.tags[a.key]}`).join(' / ');
+        csv += [jt != null ? formatTime(jt) : '-', t.label, e.tags.outcome || '', e.tags.kind || '', others, e.memo || '', url].map(esc).join(',') + '\n';
+    });
+    const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+    const blob = new Blob([bom, csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const l = document.createElement('a'); l.href = url; l.download = `my_play_${gi.date || today()}.csv`;
+    document.body.appendChild(l); l.click(); document.body.removeChild(l); URL.revokeObjectURL(url);
+    showToast('CSVをダウンロードしました');
+}
+
+// =============================
+// ⌨️ キーボード
+// =============================
+function setupKeyboardShortcuts() {
+    document.addEventListener('keydown', e => {
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+        const modalOpen = !!document.querySelector('.mpt-modal-overlay.active');
+        if (e.code === 'Escape') { if (modalOpen) { closeEditor(); closeHistoryModal(); } else if (pending) finishPending(true); return; }
+        if (modalOpen || e.metaKey) return;
+        if (e.code === 'Space') { e.preventDefault(); togglePlayPause(); return; }
+        if (e.code === 'ArrowLeft') { e.preventDefault(); seekBackward(); return; }
+        if (e.code === 'ArrowRight') { e.preventDefault(); seekForward(); return; }
+        if (e.ctrlKey && e.code === 'KeyZ') { e.preventDefault(); undoLast(); return; }
+        if (e.ctrlKey || e.altKey) return;
+        if (pending) {
+            const m = e.code.match(/^Digit([1-9])$/);
+            if (m) { e.preventDefault(); quickSelectIndex(parseInt(m[1], 10) - 1); return; }
+            if (e.code === 'Enter') { e.preventDefault(); quickSkip(); return; }
+        }
+        const t = PLAY_TYPES.find(x => x.hotkey === e.code);
+        if (t && !e.shiftKey) { e.preventDefault(); recordPlay(t.key); }
+    });
+}
+
+// =============================
+// 🖼️ 描画・初期化
+// =============================
+function render() {
+    renderQuickStrip(); renderLog(); renderTimeline(); renderSummary(); renderCross();
+    updatePlayCounts(); updateUndoButton(); saveState();
+}
+function showToast(m) { const t = document.getElementById('mpt-toast'); t.textContent = m; t.classList.add('show'); clearTimeout(showToast._t); showToast._t = setTimeout(() => t.classList.remove('show'), 2000); }
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadCustom();
+    renderPlayButtons();
+    initSelects();
+    const restored = loadState();
+    if (!restored) document.getElementById('game-date').value = today();
+    applySettingsToUI();
+    initLocalPlayer();
+    setVideoSource(videoSource);
+    renderLocalFileName();
+    render();
+    renderTrend();
+    setupKeyboardShortcuts();
+    if (restored && state.log.length) showToast('前回の記録を復元しました');
+});
+</script>
