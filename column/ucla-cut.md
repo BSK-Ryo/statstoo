@@ -12,6 +12,7 @@ tags:
   - オフェンス戦術
   - カッティング
   - チームプレー
+thumbnail: /image/column/ucla-cut.jpg
 excerpt: "UCLAカットの基本的な動き方からバリエーション、練習方法までを解説。チームオフェンスの幅を広げる定番戦術を身につけましょう。"
 toc: true
 permalink: /column/ucla-cut/

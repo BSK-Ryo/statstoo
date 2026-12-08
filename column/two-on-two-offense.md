@@ -12,6 +12,7 @@ tags:
   - オフェンス
   - 戦術
   - チームプレー
+thumbnail: /image/column/two-on-two-offense.jpg
 excerpt: "2対2オフェンスの基本パターンを解説。パス＆ゴーやピック＆ロールなど、2人の連携プレーで得点力を高める実践テクニックを紹介します。"
 toc: true
 permalink: /column/two-on-two-offense/

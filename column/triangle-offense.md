@@ -12,6 +12,7 @@ tags:
   - 戦術
   - チームプレー
   - オフェンス
+thumbnail: /image/column/triangle-offense.jpg
 excerpt: "NBAでも実績のあるトライアングルオフェンスの基本と動き方を初心者向けに解説。三角形を活かしたチーム戦術を学びましょう。"
 toc: true
 permalink: /column/triangle-offense/
