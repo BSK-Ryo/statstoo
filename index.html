@@ -1457,7 +1457,7 @@ Google AdSense 設定手順
                         <div class="step-list">
                             <div class="step-item">
                                 <span class="step-number">1</span>
-                                <div class="step-text"><strong>「👥 名簿」をタップ</strong> — 画面右上の「👥 名簿」ボタンを押すと、登録モーダルが開きます。</div>
+                                <div class="step-text"><strong>「👥 名簿」をタップ</strong> — 画面右上の「⋮」メニューから「👥 名簿」を押すと、登録モーダルが開きます。</div>
                             </div>
                             <div class="step-item">
                                 <span class="step-number">2</span>
@@ -2070,7 +2070,7 @@ Google AdSense 設定手順
                 <button onclick="document.getElementById('roster-import-input').click()" class="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold py-2.5 rounded-lg transition flex items-center justify-center gap-1">
                     <span>📤</span> インポート
                 </button>
-                <input id="roster-import-input" type="file" accept="application/json" class="hidden" onchange="app.importRoster(event)">
+                <input id="roster-import-input" type="file" accept=".json,application/json,text/plain" class="hidden" onchange="app.importRoster(event)">
             </div>
             <button onclick="app.closeRosterModal()" class="w-full mt-2 bg-secondary hover:bg-secondary/90 text-white font-bold py-2.5 rounded-lg transition text-sm">
                 閉じる
@@ -3911,7 +3911,7 @@ Google AdSense 設定手順
                                 .map(t => ({
                                     id: t.id || `team-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                                     teamName: t.teamName || '',
-                                    members: t.members
+                                    members: this._normalizeRosterMembers(t.members)
                                 }))
                             : [];
                         if (teams.length > 0) {
@@ -3927,7 +3927,7 @@ Google AdSense 設定手順
                         const team = {
                             id: `team-${Date.now()}`,
                             teamName: legacy.teamName || '',
-                            members: Array.isArray(legacy.members) ? legacy.members : []
+                            members: this._normalizeRosterMembers(legacy.members)
                         };
                         const data = { teams: [team], activeTeamId: team.id };
                         // 新キーへ保存（旧キーはロールバック時の保険として残す）
@@ -3940,6 +3940,27 @@ Google AdSense 設定手順
                 // 初期状態: 空のチームを1つ
                 const team = { id: `team-${Date.now()}`, teamName: '', members: [] };
                 return { teams: [team], activeTeamId: team.id };
+            }
+
+            // 名簿メンバーを { id, name, number }（すべて文字列）にそろえる。
+            // id は「名簿から追加」の選択キーとして onclick 属性に埋め込まれるため、
+            // 数値・空・重複・記号入りの id はチーム内で一意な安全な id に振り直す。
+            // （数値 id のままだと「選択中」なのに追加0人になる不具合があった）
+            _normalizeRosterMembers(members, usedIds = new Set()) {
+                return (Array.isArray(members) ? members : [])
+                    .filter(m => m && typeof m === 'object')
+                    .map(m => {
+                        let id = m.id == null ? '' : String(m.id);
+                        if (!/^[\w.-]+$/.test(id) || usedIds.has(id)) {
+                            id = `rm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                        }
+                        usedIds.add(id);
+                        return {
+                            id,
+                            name: m.name == null ? '' : String(m.name),
+                            number: m.number == null ? '' : String(m.number)
+                        };
+                    });
             }
 
             // アクティブなチームの名簿（{ teamName, members }）を返す。
@@ -4343,27 +4364,32 @@ Google AdSense 設定手順
                 const reader = new FileReader();
                 reader.onload = (e) => {
                     try {
-                        const parsed = JSON.parse(e.target.result);
-                        if (!parsed || !Array.isArray(parsed.members)) {
+                        // BOM 付き（Windows のメモ帳などで保存）でも読めるように除去
+                        const parsed = JSON.parse(String(e.target.result).replace(/^\uFEFF/, ''));
+                        // 受け付ける形式:
+                        //  - { teamName, members:[...] }            … このツール・動画トラッカーのエクスポート
+                        //  - { teams:[...], activeTeamId }          … 複数チーム形式（動画トラッカー・拡張機能と同じ）
+                        //  - [ { name, number }, ... ]              … メンバー配列のみ
+                        let src = null;
+                        if (Array.isArray(parsed)) {
+                            src = { teamName: '', members: parsed };
+                        } else if (parsed && Array.isArray(parsed.members)) {
+                            src = parsed;
+                        } else if (parsed && Array.isArray(parsed.teams)) {
+                            const teams = parsed.teams.filter(t => t && Array.isArray(t.members));
+                            src = teams.find(t => t.id === parsed.activeTeamId) || teams[0] || null;
+                        }
+                        if (!src) {
                             throw new Error('形式が不正です');
                         }
                         const overwrite = this.roster.members.length === 0
                             || confirm('現在の名簿を読み込んだ内容で上書きしますか？「キャンセル」を選ぶと追記します。');
                         if (overwrite) {
-                            this.roster.teamName = parsed.teamName || this.roster.teamName;
-                            this.roster.members = parsed.members.map(m => ({
-                                id: m.id || `rm-${Date.now()}-${Math.random()}`,
-                                name: m.name || '',
-                                number: m.number || ''
-                            }));
+                            this.roster.teamName = src.teamName || this.roster.teamName;
+                            this.roster.members = this._normalizeRosterMembers(src.members);
                         } else {
-                            parsed.members.forEach(m => {
-                                this.roster.members.push({
-                                    id: m.id || `rm-${Date.now()}-${Math.random()}`,
-                                    name: m.name || '',
-                                    number: m.number || ''
-                                });
-                            });
+                            const usedIds = new Set(this.roster.members.map(m => m.id));
+                            this.roster.members.push(...this._normalizeRosterMembers(src.members, usedIds));
                         }
                         this.saveRoster();
                         this.renderRosterModal();
