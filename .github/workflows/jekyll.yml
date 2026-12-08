@@ -29,7 +29,9 @@ concurrency:
 jobs:
   # Build job
   build:
-    runs-on: ubuntu-latest
+    # ubuntu-latest が 26.04 になり、固定している setup-ruby(v1.207.0) が
+    # 未対応のランナーとして Ruby のセットアップに失敗するため 24.04 に固定する
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
