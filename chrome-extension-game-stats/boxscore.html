@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ボックススコア</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap">
+    <link rel="stylesheet" href="panel.css">
+    <style>
+        .page { max-width: 1100px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+        .bs-head { background: var(--ink); color: #fff; border-radius: 8px; border-bottom: 4px solid var(--primary); padding: 14px 18px; }
+        .bs-title { font-size: 13px; color: #e2e8f0; }
+        .bs-title a { color: #e2e8f0; }
+        .bs-meta { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+        .bs-score { display: flex; align-items: center; justify-content: center; gap: 18px; margin-top: 8px; }
+        .bs-score .name { font-weight: 700; font-size: 15px; }
+        .bs-score .name.A { color: #a5b4fc; }
+        .bs-score .name.B { color: #fda4af; }
+        .bs-score .num { font-family: "Bebas Neue", sans-serif; font-size: 56px; line-height: 1; }
+        .bs-quarters { text-align: center; font-size: 12px; color: #cbd5e1; margin-top: 4px; }
+        .bs-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .bs-tools .spacer { flex: 1; }
+        .bs-team h2 { display: block; margin-bottom: 6px; }
+        .bs-team table.box { font-size: 12px; }
+        .bs-team table.box th, .bs-team table.box td { padding: 6px 8px; }
+        .bs-team table.box tbody th, .bs-team table.box tfoot th, .bs-team table.box thead th { max-width: 180px; }
+        .note { font-size: 11px; color: var(--muted); }
+    </style>
+</head>
+<body>
+    <div class="page">
+        <div id="head" class="bs-head"></div>
+        <div class="bs-tools">
+            <label class="check">表示 <select id="view"></select></label>
+            <span class="spacer"></span>
+            <button id="csv-btn" class="btn-main">📥 CSV（GAME STATS TRACKER 形式）</button>
+        </div>
+        <section class="card bs-team"><h2 id="name-A" class="team-A"></h2><div id="table-A" class="box-wrap"></div></section>
+        <section class="card bs-team"><h2 id="name-B" class="team-B"></h2><div id="table-B" class="box-wrap"></div></section>
+        <p class="note">YouTube のパネルで記録すると、この画面も自動で更新されます。MIN は「出場時間の計測」をオンにしていた間の再生時間です。</p>
+    </div>
+    <div id="toast" class="toast"></div>
+    <script src="stats.js"></script>
+    <script src="boxscore.js"></script>
+</body>
+</html>

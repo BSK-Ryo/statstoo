@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "StatsToo マイプレー計測",
+  "version": "0.2.0",
+  "description": "YouTube の試合動画を見ながら、関連動画の位置に出したパネルで自分のプレーをワンタッチで記録・集計",
+  "permissions": ["storage", "scripting"],
+  "host_permissions": ["https://www.youtube.com/*"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_title": "YouTube の動画ページで押すと、マイプレー計測パネルを表示／非表示",
+    "default_icon": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "content_scripts": [
+    { "matches": ["https://www.youtube.com/*"], "js": ["content.js"], "run_at": "document_idle" }
+  ],
+  "web_accessible_resources": [
+    { "resources": ["panel.html"], "matches": ["https://www.youtube.com/*"] }
+  ]
+}

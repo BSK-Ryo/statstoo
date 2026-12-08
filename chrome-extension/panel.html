@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>マイプレー計測</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap">
+    <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+    <header class="head">
+        <div class="head-row">
+            <div class="brand"><span class="brand-mark">StatsToo</span> マイプレー計測</div>
+            <button data-act="closePanel" class="close-btn" title="パネルを閉じる（拡張機能アイコンでまた開けます）">✕</button>
+        </div>
+        <div id="status" class="status">接続中…</div>
+        <div class="now">
+            <span id="video-title" class="video-title"></span>
+            <span id="current-time" class="time">0:00</span>
+        </div>
+    </header>
+
+    <main>
+        <!-- 記録直後の結末チップ -->
+        <section id="quick-strip" class="quick hidden"></section>
+
+        <section class="card">
+            <div id="play-buttons" class="play-grid"></div>
+            <div class="controls">
+                <button data-act="seekBy" data-arg="-5" class="ctl">⏪ 5秒</button>
+                <button data-act="toggle" id="play-pause" class="ctl ctl-main">▶ 再生</button>
+                <button data-act="seekBy" data-arg="5" class="ctl">5秒 ⏩</button>
+                <button data-act="undo" id="undo-btn" class="ctl">↶ 取消</button>
+            </div>
+            <div id="hotkey-help" class="hotkey-help"></div>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <h2>タイムライン</h2>
+                <span id="timeline-hint" class="muted"></span>
+            </div>
+            <div id="timeline" class="timeline">
+                <div class="tl-lane-label" style="top:28%">ON</div>
+                <div class="tl-lane-label" style="top:50%">OFF</div>
+                <div class="tl-lane-label" style="top:72%">DEF</div>
+                <div id="timeline-marks"></div>
+                <div id="timeline-playhead" class="tl-playhead"></div>
+            </div>
+            <div id="timeline-legend" class="legend"></div>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <h2>プレーログ <span id="log-count" class="muted"></span></h2>
+            </div>
+            <div class="toolbar">
+                <select id="filter-type"></select>
+                <label class="check"><input type="checkbox" id="filter-untagged"> 未タグのみ</label>
+                <select id="filter-order">
+                    <option value="desc">新しい順</option>
+                    <option value="asc">古い順</option>
+                </select>
+            </div>
+            <div id="play-log" class="log"></div>
+            <div class="toolbar">
+                <button data-act="copyLinks" class="btn-sub">🔗 頭出しリンクをコピー</button>
+                <button data-act="exportCSV" class="btn-sub">📥 CSV</button>
+            </div>
+        </section>
+
+        <section class="card">
+            <h2>集計</h2>
+            <div id="summary-tiles" class="tiles"></div>
+            <h3>タッチの終わり方</h3>
+            <div id="touch-breakdown"></div>
+        </section>
+
+        <details class="card" id="info-details">
+            <summary><h2>試合情報・設定</h2></summary>
+            <div class="form">
+                <label>選手名<input type="text" id="my-name" placeholder="例：自分の名前"></label>
+                <label>相手<input type="text" id="game-opponent" data-field="opponent"></label>
+                <label>大会・会場<input type="text" id="game-event" data-field="event"></label>
+                <label>日付<input type="date" id="game-date" data-field="date"></label>
+                <label class="check"><input type="checkbox" id="auto-pause"> 記録したら一時停止し、結末を選んだら再開</label>
+                <label>ログから飛ぶとき何秒手前にするか<input type="number" id="seek-offset" min="0" max="30"></label>
+                <label>同じタッチとみなす間隔（秒）<input type="number" id="touch-gap" min="1" max="30"></label>
+                <label class="check"><input type="checkbox" id="hotkeys-enabled"> YouTube 画面でもホットキーを使う</label>
+            </div>
+            <button data-act="resetSession" class="btn-danger">この動画の記録をリセット</button>
+        </details>
+
+        <details class="card" id="videos-details">
+            <summary><h2>記録した動画</h2></summary>
+            <div id="video-list"></div>
+        </details>
+    </main>
+
+    <!-- 詳細エディタ -->
+    <div id="editor" class="modal hidden">
+        <div class="modal-box">
+            <div class="modal-head">
+                <select id="editor-type"></select>
+                <span id="editor-time" class="time"></span>
+                <button data-act="editorSetTime" class="btn-sub">今の時間にする</button>
+            </div>
+            <div id="editor-axes"></div>
+            <label class="memo">メモ<textarea id="editor-memo" rows="2"></textarea></label>
+            <div class="modal-foot">
+                <button data-act="editorDelete" class="btn-danger">削除</button>
+                <span class="spacer"></span>
+                <button data-act="closeEditor" class="btn-sub">キャンセル</button>
+                <button data-act="saveEditor" class="btn-sub">保存</button>
+                <button data-act="saveEditorNext" class="btn-main">保存して次の未タグへ</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+    <script src="panel.js"></script>
+</body>
+</html>

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ゲームスタッツ</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap">
+    <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+    <header class="head">
+        <div class="head-row">
+            <div class="brand"><span class="brand-mark">StatsToo</span> GAME STATS</div>
+            <div class="head-right">
+                <span id="current-time" class="time">--:--</span>
+                <button data-act="closePanel" class="close-btn" title="パネルを閉じる（拡張機能アイコンでまた開けます）">✕</button>
+            </div>
+        </div>
+        <div id="status" class="status">接続中…</div>
+        <div id="video-title" class="video-title"></div>
+        <div class="scoreboard">
+            <span id="score-name-A" class="score-name team-A"></span>
+            <span id="score-A" class="score-num"></span>
+            <span class="score-sep">-</span>
+            <span id="score-B" class="score-num"></span>
+            <span id="score-name-B" class="score-name team-B"></span>
+        </div>
+        <div id="quarter-line" class="quarter-line hidden"></div>
+    </header>
+
+    <main>
+        <!-- 選手 → スタッツ -->
+        <section class="card">
+            <div class="teams">
+                <div class="team-col">
+                    <div id="team-head-A" class="team-head team-A"></div>
+                    <div id="players-A" class="players"></div>
+                </div>
+                <div class="team-col">
+                    <div id="team-head-B" class="team-head team-B"></div>
+                    <div id="players-B" class="players"></div>
+                </div>
+            </div>
+            <p class="muted small">選手をクリック → スタッツを押す。⇅ で出場／ベンチを切替</p>
+        </section>
+
+        <section class="card" id="stat-pad">
+            <div class="pad-head">
+                <div id="selected-label" class="selected-label">選手を選んでください</div>
+                <button data-act="deselect" id="deselect-btn" class="btn-sub">選択解除 Esc</button>
+            </div>
+            <div class="pad pad-3">
+                <button data-act="stat" data-arg="p2m" class="stat stat-made" style="--c:#3b82f6">2P成功 +2<kbd>2</kbd></button>
+                <button data-act="stat" data-arg="p3m" class="stat stat-made" style="--c:#8b5cf6">3P成功 +3<kbd>3</kbd></button>
+                <button data-act="stat" data-arg="ftm" class="stat stat-made" style="--c:#14b8a6">FT成功 +1<kbd>1</kbd></button>
+            </div>
+            <div class="pad pad-3">
+                <button data-act="stat" data-arg="p2a" class="stat stat-miss">2P ミス<kbd>⇧2</kbd></button>
+                <button data-act="stat" data-arg="p3a" class="stat stat-miss">3P ミス<kbd>⇧3</kbd></button>
+                <button data-act="stat" data-arg="fta" class="stat stat-miss">FT ミス<kbd>⇧1</kbd></button>
+            </div>
+            <div class="pad pad-4">
+                <button data-act="stat" data-arg="orb" class="stat">OR<kbd>O</kbd></button>
+                <button data-act="stat" data-arg="drb" class="stat">DR<kbd>D</kbd></button>
+                <button data-act="stat" data-arg="ast" class="stat">AST<kbd>A</kbd></button>
+                <button data-act="stat" data-arg="pf" class="stat">PF<kbd>F</kbd></button>
+            </div>
+            <div class="pad pad-3">
+                <button data-act="stat" data-arg="stl" class="stat">STL<kbd>S</kbd></button>
+                <button data-act="stat" data-arg="blk" class="stat">BLK<kbd>B</kbd></button>
+                <button data-act="stat" data-arg="to" class="stat">TO<kbd>T</kbd></button>
+            </div>
+            <div class="controls">
+                <button data-act="seekBy" data-arg="-5" class="ctl">⏪5秒</button>
+                <button data-act="toggle" id="play-pause" class="ctl ctl-main">▶ 再生</button>
+                <button data-act="seekBy" data-arg="5" class="ctl">5秒⏩</button>
+                <button data-act="undo" id="undo-btn" class="ctl">↶ 取消</button>
+            </div>
+            <button data-act="toggleClock" id="clock-btn" class="clock">⏱ 出場時間の計測：停止中</button>
+        </section>
+
+        <section class="card">
+            <label class="check"><input type="checkbox" id="quarter-mode"> クォーター別に記録する</label>
+            <div id="quarter-tabs" class="quarter-tabs hidden"></div>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <h2>記録ログ <span id="log-count" class="muted"></span></h2>
+                <select id="log-team">
+                    <option value="all">両チーム</option>
+                    <option value="A">味方</option>
+                    <option value="B">相手</option>
+                </select>
+            </div>
+            <div id="log" class="log"></div>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <h2>ボックススコア</h2>
+                <div class="seg">
+                    <button data-act="boxTeam" data-arg="A" id="box-tab-A" class="seg-btn">味方</button>
+                    <button data-act="boxTeam" data-arg="B" id="box-tab-B" class="seg-btn">相手</button>
+                </div>
+            </div>
+            <div id="box" class="box-wrap"></div>
+            <div class="toolbar">
+                <button data-act="openBoxScore" class="btn-sub">📊 別タブで大きく表示</button>
+                <button data-act="exportCSV" class="btn-main">📥 CSV</button>
+            </div>
+        </section>
+
+        <details class="card" id="roster-details">
+            <summary><h2>チーム・選手の編集</h2></summary>
+            <div class="seg roster-seg">
+                <button data-act="rosterTeam" data-arg="A" id="roster-tab-A" class="seg-btn">味方</button>
+                <button data-act="rosterTeam" data-arg="B" id="roster-tab-B" class="seg-btn">相手</button>
+            </div>
+            <label class="field">チーム名<input type="text" id="team-name"></label>
+            <div class="roster-head"><span>#</span><span>名前</span><span>出場</span><span></span></div>
+            <div id="roster-list"></div>
+            <div class="toolbar">
+                <button data-act="addPlayer" class="btn-sub">＋ 選手を追加</button>
+                <button data-act="importRoster" class="btn-sub">名簿JSONを読み込む</button>
+                <button data-act="exportRoster" class="btn-sub">名簿JSONを書き出す</button>
+                <input type="file" id="roster-file" accept="application/json,.json" class="hidden">
+            </div>
+            <p class="muted small">名簿JSONは statstoo.com の「👥 名簿」から書き出したファイルが使えます。味方チームの選手は次の動画にも引き継がれます。</p>
+        </details>
+
+        <details class="card" id="info-details">
+            <summary><h2>試合情報・設定</h2></summary>
+            <div class="form">
+                <label class="field">会場・大会名<input type="text" id="game-event" data-field="event" placeholder="例: 〇〇体育館 / 春季リーグ戦"></label>
+                <label class="field">日付<input type="date" id="game-date" data-field="date"></label>
+                <label class="field">時間<input type="time" id="game-time" data-field="time"></label>
+                <label class="field">ログから飛ぶとき何秒手前にするか<input type="number" id="seek-offset" min="0" max="30"></label>
+                <label class="check"><input type="checkbox" id="hotkeys-enabled"> YouTube 画面でもホットキーを使う</label>
+            </div>
+            <button data-act="resetSession" class="btn-danger">この動画の記録をリセット</button>
+        </details>
+
+        <details class="card" id="videos-details">
+            <summary><h2>記録した動画</h2></summary>
+            <div id="video-list"></div>
+        </details>
+    </main>
+
+    <!-- 記録の修正 -->
+    <div id="editor" class="modal hidden">
+        <div class="modal-box">
+            <h2>記録を修正</h2>
+            <label class="field">選手<select id="editor-player"></select></label>
+            <label class="field">スタッツ<select id="editor-stat"></select></label>
+            <div class="editor-time">動画の時間 <span id="editor-time" class="time"></span>
+                <button data-act="editorSetTime" class="btn-sub">今の時間にする</button></div>
+            <div class="modal-foot">
+                <button data-act="editorDelete" class="btn-danger">削除</button>
+                <span class="spacer"></span>
+                <button data-act="closeEditor" class="btn-sub">キャンセル</button>
+                <button data-act="saveEditor" class="btn-main">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+    <script src="stats.js"></script>
+    <script src="panel.js"></script>
+</body>
+</html>
